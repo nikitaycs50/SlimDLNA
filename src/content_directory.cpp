@@ -1,0 +1,210 @@
+#include "content_directory.h"
+#include "utils.h"
+#include <iostream>
+#include <sstream>
+
+ContentDirectory::ContentDirectory(MediaLibrary* library)
+    : library_(library) {}
+
+std::string ContentDirectory::extractValue(const std::string& xml, const std::string& tag) {
+    std::string start_tag = "<" + tag + ">";
+    std::string end_tag = "</" + tag + ">";
+    
+    size_t start = xml.find(start_tag);
+    if (start == std::string::npos) return "";
+    
+    start += start_tag.length();
+    size_t end = xml.find(end_tag, start);
+    if (end == std::string::npos) return "";
+    
+    return xml.substr(start, end - start);
+}
+
+std::string ContentDirectory::handleBrowse(const std::string& /*objectId*/,
+                                          const std::string& /*browseFlag*/,
+                                          const std::string& /*filter*/,
+                                          int startingIndex,
+                                          int requestedCount,
+                                          int& numberReturned,
+                                          int& totalMatches) {
+    std::cout << utils::colors::CYAN << "  📂 Browse: Start=" << startingIndex 
+              << ", Count=" << requestedCount 
+              << ", Total=" << library_->size() << utils::colors::RESET << std::endl;
+    
+    // Generate DIDL-Lite response with video list
+    std::string didl = library_->generateBrowseResponse(startingIndex, requestedCount, totalMatches);
+    
+    // Calculate number returned
+    int end = startingIndex + requestedCount;
+    if (requestedCount == 0 || end > totalMatches) {
+        end = totalMatches;
+    }
+    numberReturned = end - startingIndex;
+    
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::GREEN << "  ✓ Returning " << numberReturned 
+                  << " items (of " << totalMatches << " total)" << utils::colors::RESET << std::endl;
+    }
+    
+    return didl;
+}
+
+std::string ContentDirectory::generateSOAPResponse(const std::string& action,
+                                                   const std::string& result,
+                                                   int numberReturned,
+                                                   int totalMatches) {
+    // Escape the DIDL-Lite XML for inclusion in SOAP
+    std::string escaped_result = utils::escapeXml(result);
+    
+    std::ostringstream soap;
+    soap << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
+         << "  <s:Body>\n"
+         << "    <u:" << action << "Response xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
+         << "      <Result>" << escaped_result << "</Result>\n"
+         << "      <NumberReturned>" << numberReturned << "</NumberReturned>\n"
+         << "      <TotalMatches>" << totalMatches << "</TotalMatches>\n"
+         << "      <UpdateID>0</UpdateID>\n"
+         << "    </u:" << action << "Response>\n"
+         << "  </s:Body>\n"
+         << "</s:Envelope>";
+    
+    return soap.str();
+}
+
+std::string ContentDirectory::handleSOAPRequest(const std::string& soapAction, const std::string& body) {
+    std::cout << utils::colors::GREY << "  🔧 SOAP: " << soapAction << utils::colors::RESET << std::endl;
+    
+    // Verbose: Print SOAP request body
+    if (utils::verboseLevel >= 3) {
+        std::cout << utils::colors::BLUE << "  📥 SOAP Request Body:" << utils::colors::RESET << std::endl;
+        std::cout << utils::colors::GREY << body << utils::colors::RESET << std::endl;
+    }
+    
+    // Check if it's a Browse action
+    if (soapAction.find("Browse") != std::string::npos) {
+        // Extract parameters from SOAP body
+        std::string objectId = extractValue(body, "ObjectID");
+        std::string browseFlag = extractValue(body, "BrowseFlag");
+        std::string filter = extractValue(body, "Filter");
+        
+        std::string startingIndexStr = extractValue(body, "StartingIndex");
+        std::string requestedCountStr = extractValue(body, "RequestedCount");
+        
+        int startingIndex = startingIndexStr.empty() ? 0 : std::stoi(startingIndexStr);
+        int requestedCount = requestedCountStr.empty() ? 0 : std::stoi(requestedCountStr);
+        
+        int numberReturned = 0;
+        int totalMatches = 0;
+        
+        std::string result = handleBrowse(objectId, browseFlag, filter,
+                                         startingIndex, requestedCount,
+                                         numberReturned, totalMatches);
+        
+        std::string response = generateSOAPResponse("Browse", result, numberReturned, totalMatches);
+        
+        // Verbose: Print SOAP response
+        if (utils::verboseLevel >= 3) {
+            std::cout << utils::colors::BLUE << "  📤 SOAP Response:" << utils::colors::RESET << std::endl;
+            std::cout << utils::colors::GREY << response << utils::colors::RESET << std::endl;
+        }
+        
+        return response;
+    }
+    // Handle GetSearchCapabilities
+    else if (soapAction.find("GetSearchCapabilities") != std::string::npos) {
+        return handleGetSearchCapabilities();
+    }
+    // Handle GetSortCapabilities
+    else if (soapAction.find("GetSortCapabilities") != std::string::npos) {
+        return handleGetSortCapabilities();
+    }
+    // Handle GetSystemUpdateID
+    else if (soapAction.find("GetSystemUpdateID") != std::string::npos) {
+        return handleGetSystemUpdateID();
+    }
+    
+    // Default empty response for unknown actions
+    std::cout << utils::colors::YELLOW << "  ⚠ Unknown SOAP action: " << soapAction << utils::colors::RESET << std::endl;
+    return "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body></s:Body></s:Envelope>";
+}
+
+std::string ContentDirectory::handleGetSearchCapabilities() {
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::CYAN << "  → GetSearchCapabilities" << utils::colors::RESET << std::endl;
+    }
+    
+    std::ostringstream soap;
+    soap << "<?xml version=\"1.0\"?>\n"
+         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
+         << "  <s:Body>\n"
+         << "    <u:GetSearchCapabilitiesResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
+         << "      <SearchCaps></SearchCaps>\n"
+         << "    </u:GetSearchCapabilitiesResponse>\n"
+         << "  </s:Body>\n"
+         << "</s:Envelope>";
+    
+    std::string result = soap.str();
+    
+    if (utils::verboseLevel >= 3) {
+        std::cout << utils::colors::BLUE << "  📤 GetSearchCapabilities Response:" << utils::colors::RESET << std::endl;
+        std::cout << utils::colors::GREY << result << utils::colors::RESET << std::endl;
+    }
+    
+    return result;
+}
+
+std::string ContentDirectory::handleGetSortCapabilities() {
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::CYAN << "  → GetSortCapabilities" << utils::colors::RESET << std::endl;
+    }
+    
+    std::ostringstream soap;
+    soap << "<?xml version=\"1.0\"?>\n"
+         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
+         << "  <s:Body>\n"
+         << "    <u:GetSortCapabilitiesResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
+         << "      <SortCaps></SortCaps>\n"
+         << "    </u:GetSortCapabilitiesResponse>\n"
+         << "  </s:Body>\n"
+         << "</s:Envelope>";
+    
+    std::string result = soap.str();
+    
+    if (utils::verboseLevel >= 3) {
+        std::cout << utils::colors::BLUE << "  📤 GetSortCapabilities Response:" << utils::colors::RESET << std::endl;
+        std::cout << utils::colors::GREY << result << utils::colors::RESET << std::endl;
+    }
+    
+    return result;
+}
+
+std::string ContentDirectory::handleGetSystemUpdateID() {
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::CYAN << "  → GetSystemUpdateID" << utils::colors::RESET << std::endl;
+    }
+    
+    std::ostringstream soap;
+    soap << "<?xml version=\"1.0\"?>\n"
+         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
+         << "  <s:Body>\n"
+         << "    <u:GetSystemUpdateIDResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
+         << "      <Id>0</Id>\n"
+         << "    </u:GetSystemUpdateIDResponse>\n"
+         << "  </s:Body>\n"
+         << "</s:Envelope>";
+    
+    std::string result = soap.str();
+    
+    if (utils::verboseLevel >= 3) {
+        std::cout << utils::colors::BLUE << "  📤 GetSystemUpdateID Response:" << utils::colors::RESET << std::endl;
+        std::cout << utils::colors::GREY << result << utils::colors::RESET << std::endl;
+    }
+    
+    return result;
+}
+

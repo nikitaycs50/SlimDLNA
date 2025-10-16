@@ -1,0 +1,18 @@
+# Build files
+build/
+*.o
+*.a
+*.dylib
+*.so
+slimdlna
+cmake-build-*/
+compile_commands.json
+src/version.h
+
+# IDEs
+.vscode/
+.idea/
+.cursor/
+
+# Temporary files
+.DS_Store
