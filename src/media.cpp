@@ -39,10 +39,10 @@ std::string VideoFile::toDIDL(int objectId) const {
         dlna_profile = "*"; // AVI doesn't have a standard DLNA profile
     }
     
-    // DLNA flags for streaming (important for LG TVs!)
-    // 01500000000000000000000000000000 = streaming mode, no time seek range, limited operations
-    std::string dlna_flags = "DLNA.ORG_FLAGS=01500000000000000000000000000000";
-    std::string dlna_op = "DLNA.ORG_OP=01"; // Range time seek supported, range byte seek supported
+    // DLNA flags for streaming (Plex-compatible flags for older LG TVs!)
+    // 01700000000000000000000000000000 = streaming mode, background transfer mode, connection stalling
+    std::string dlna_flags = "DLNA.ORG_FLAGS=01700000000000000000000000000000";
+    std::string dlna_op = "DLNA.ORG_OP=01"; // byte-seek and time-seek supported
     
     // Build full protocolInfo
     std::string protocol_info = "http-get:*:" + mime_type + ":" + dlna_profile + ";" + dlna_op + ";" + dlna_flags;
