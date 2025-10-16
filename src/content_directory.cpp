@@ -36,47 +36,89 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
     
     std::ostringstream didl;
     
+    // Handle BrowseMetadata vs BrowseDirectChildren (Plex compatibility)
+    bool isMetadata = (browseFlag == "BrowseMetadata");
+    
     // Handle root container (ObjectID = "0")
     if (objectId == "0" || objectId.empty()) {
-        // Return a single "All Videos" container (critical for LG TV browsing!)
-        totalMatches = 1;
-        numberReturned = 1;
-        
-        std::string local_ip = utils::getLocalIP();
-        
-        // Include DLNA namespace for older LG TVs
+        // Include DLNA namespace for older LG TVs (critical!)
         didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
              << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
              << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
-             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n"
-             << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
-             << "    <dc:title>All Videos</dc:title>\n"
-             << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
-             << "    <upnp:storageUsed>-1</upnp:storageUsed>\n"
-             << "    <upnp:childCount>" << library_->size() << "</upnp:childCount>\n"
-             << "  </container>\n"
-             << "</DIDL-Lite>";
+             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n";
+        
+        if (isMetadata) {
+            // BrowseMetadata: Return metadata about the root itself
+            totalMatches = 1;
+            numberReturned = 1;
+            didl << "  <container id=\"0\" parentID=\"-1\" restricted=\"1\" searchable=\"1\">\n"
+                 << "    <dc:title>Root</dc:title>\n"
+                 << "    <upnp:class>object.container</upnp:class>\n"
+                 << "    <upnp:childCount>1</upnp:childCount>\n"
+                 << "  </container>\n";
+        } else {
+            // BrowseDirectChildren: Return child containers (Plex-style hierarchy)
+            totalMatches = 1;
+            numberReturned = 1;
+            didl << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
+                 << "    <dc:title>All Videos</dc:title>\n"
+                 << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
+                 << "    <upnp:writeStatus>NOT_WRITABLE</upnp:writeStatus>\n"
+                 << "    <upnp:storageUsed>-1</upnp:storageUsed>\n"
+                 << "    <upnp:childCount>" << library_->size() << "</upnp:childCount>\n"
+                 << "  </container>\n";
+        }
+        
+        didl << "</DIDL-Lite>";
         
         if (utils::verboseLevel >= 2) {
-            std::cout << utils::colors::GREEN << "  ✓ Returning root container (1 folder with " 
-                      << library_->size() << " videos)" << utils::colors::RESET << std::endl;
+            std::cout << utils::colors::GREEN << "  ✓ Returning root "
+                      << (isMetadata ? "metadata" : "container (1 folder with " + std::to_string(library_->size()) + " videos)") 
+                      << utils::colors::RESET << std::endl;
         }
     }
     // Handle video list (ObjectID = "1")  
     else if (objectId == "1") {
-        // Return actual video items
-        didl << library_->generateBrowseResponse(startingIndex, requestedCount, totalMatches);
+        didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
+             << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n";
         
-        // Calculate number returned
-        int end = startingIndex + requestedCount;
-        if (requestedCount == 0 || end > totalMatches) {
-            end = totalMatches;
+        if (isMetadata) {
+            // BrowseMetadata: Return metadata about the "All Videos" container
+            totalMatches = 1;
+            numberReturned = 1;
+            didl << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
+                 << "    <dc:title>All Videos</dc:title>\n"
+                 << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
+                 << "    <upnp:writeStatus>NOT_WRITABLE</upnp:writeStatus>\n"
+                 << "    <upnp:storageUsed>-1</upnp:storageUsed>\n"
+                 << "    <upnp:childCount>" << library_->size() << "</upnp:childCount>\n"
+                 << "  </container>\n";
+        } else {
+            // BrowseDirectChildren: Return actual video items
+            std::string videoList = library_->generateBrowseResponse(startingIndex, requestedCount, totalMatches);
+            // Extract just the items (skip the outer DIDL-Lite tags from library response)
+            size_t start = videoList.find("<item");
+            size_t end = videoList.rfind("</item>");
+            if (start != std::string::npos && end != std::string::npos) {
+                didl << videoList.substr(start, end - start + 7); // +7 for "</item>"
+            }
+            
+            // Calculate number returned
+            int endIdx = startingIndex + requestedCount;
+            if (requestedCount == 0 || endIdx > totalMatches) {
+                endIdx = totalMatches;
+            }
+            numberReturned = endIdx - startingIndex;
         }
-        numberReturned = end - startingIndex;
+        
+        didl << "</DIDL-Lite>";
         
         if (utils::verboseLevel >= 3) {
-            std::cout << utils::colors::GREEN << "  ✓ Returning " << numberReturned 
-                      << " videos (of " << totalMatches << " total)" << utils::colors::RESET << std::endl;
+            std::cout << utils::colors::GREEN << "  ✓ Returning " 
+                      << (isMetadata ? "container metadata" : std::to_string(numberReturned) + " videos (of " + std::to_string(totalMatches) + " total)")
+                      << utils::colors::RESET << std::endl;
         }
     }
     // Unknown ObjectID
@@ -211,13 +253,16 @@ std::string ContentDirectory::handleGetSortCapabilities() {
         std::cout << utils::colors::CYAN << "  → GetSortCapabilities" << utils::colors::RESET << std::endl;
     }
     
+    // Plex-style sort capabilities for older TV compatibility
+    std::string sortCaps = "dc:title,dc:date,upnp:class,upnp:originalTrackNumber";
+    
     std::ostringstream soap;
     soap << "<?xml version=\"1.0\"?>\n"
          << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
          << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
          << "  <s:Body>\n"
          << "    <u:GetSortCapabilitiesResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
-         << "      <SortCaps></SortCaps>\n"
+         << "      <SortCaps>" << sortCaps << "</SortCaps>\n"
          << "    </u:GetSortCapabilitiesResponse>\n"
          << "  </s:Body>\n"
          << "</s:Envelope>";
