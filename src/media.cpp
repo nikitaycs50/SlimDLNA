@@ -28,13 +28,37 @@ std::string VideoFile::toDIDL(int objectId) const {
     std::string local_ip = utils::getLocalIP();
     std::string stream_url = "http://" + local_ip + ":8200/video/" + url_encoded_path;
     
-    // Start DIDL item
-    oss << "<item id=\"" << objectId << "\" parentID=\"0\" restricted=\"1\">\n";
+    // Determine DLNA profile based on codec and container
+    // For older LG TVs, we need proper DLNA.ORG_PN parameter
+    std::string dlna_profile = "DLNA.ORG_PN=AVC_MP4_HP_HD_AAC"; // Default for MP4/H.264
+    if (mime_type.find("mkv") != std::string::npos || mime_type.find("matroska") != std::string::npos) {
+        dlna_profile = "DLNA.ORG_PN=AVC_MKV_HP_HD_AAC";
+    } else if (mime_type.find("mpeg") != std::string::npos) {
+        dlna_profile = "DLNA.ORG_PN=MPEG_PS_NTSC";
+    } else if (mime_type.find("avi") != std::string::npos) {
+        dlna_profile = "*"; // AVI doesn't have a standard DLNA profile
+    }
+    
+    // DLNA flags for streaming (important for LG TVs!)
+    // 01500000000000000000000000000000 = streaming mode, no time seek range, limited operations
+    std::string dlna_flags = "DLNA.ORG_FLAGS=01500000000000000000000000000000";
+    std::string dlna_op = "DLNA.ORG_OP=01"; // Range time seek supported, range byte seek supported
+    
+    // Build full protocolInfo
+    std::string protocol_info = "http-get:*:" + mime_type + ":" + dlna_profile + ";" + dlna_op + ";" + dlna_flags;
+    
+    // Start DIDL item with correct parentID (videos are in container "1")
+    oss << "<item id=\"" << objectId << "\" parentID=\"1\" restricted=\"1\">\n";
     oss << "  <dc:title>" << escaped_title << "</dc:title>\n";
     oss << "  <upnp:class>object.item.videoItem</upnp:class>\n";
     
-    // Add resource element with video properties
-    oss << "  <res protocolInfo=\"http-get:*:" << mime_type << ":*\"";
+    // Add additional metadata that LG TVs expect
+    if (!codec.empty()) {
+        oss << "  <upnp:videoCodec>" << utils::escapeXml(codec) << "</upnp:videoCodec>\n";
+    }
+    
+    // Add resource element with full DLNA protocolInfo
+    oss << "  <res protocolInfo=\"" << protocol_info << "\"";
     
     if (size > 0) {
         oss << " size=\"" << size << "\"";
@@ -88,10 +112,11 @@ std::string MediaLibrary::generateBrowseResponse(int startIndex, int requestedCo
     
     totalMatches = static_cast<int>(videos_.size());
     
-    // Start DIDL-Lite document
+    // Start DIDL-Lite document with DLNA namespace (critical for LG TVs!)
     oss << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
         << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-        << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n";
+        << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+        << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n";
     
     // Calculate range
     int endIndex = startIndex + requestedCount;
@@ -99,9 +124,10 @@ std::string MediaLibrary::generateBrowseResponse(int startIndex, int requestedCo
         endIndex = totalMatches;
     }
     
-    // Add video items
+    // Add video items with proper IDs starting from 2 (container "1" is the folder)
     for (int i = startIndex; i < endIndex && i < totalMatches; ++i) {
-        oss << videos_[i].toDIDL(i);
+        // Use ID starting from 2 (since 0=root, 1=All Videos container)
+        oss << videos_[i].toDIDL(i + 2);
     }
     
     oss << "</DIDL-Lite>";

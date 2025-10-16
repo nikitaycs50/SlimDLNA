@@ -538,7 +538,7 @@ MHD_Result HTTPServer::handleControlRequest(struct MHD_Connection* connection, c
     return ret;
 }
 
-MHD_Result HTTPServer::handleConnectionManagerControl(struct MHD_Connection* connection, const std::string& body) {
+MHD_Result HTTPServer::handleConnectionManagerControl(struct MHD_Connection* connection, const std::string& /*body*/) {
     // Get SOAP action from header
     const char* soap_action = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "SOAPACTION");
     std::string action = soap_action ? soap_action : "";

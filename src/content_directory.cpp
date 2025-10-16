@@ -38,15 +38,17 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
     
     // Handle root container (ObjectID = "0")
     if (objectId == "0" || objectId.empty()) {
-        // Return a single "All Videos" container
+        // Return a single "All Videos" container (critical for LG TV browsing!)
         totalMatches = 1;
         numberReturned = 1;
         
         std::string local_ip = utils::getLocalIP();
         
+        // Include DLNA namespace for older LG TVs
         didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
              << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n"
+             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n"
              << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
              << "    <dc:title>All Videos</dc:title>\n"
              << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
@@ -55,7 +57,7 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
              << "  </container>\n"
              << "</DIDL-Lite>";
         
-        if (utils::verboseLevel >= 3) {
+        if (utils::verboseLevel >= 2) {
             std::cout << utils::colors::GREEN << "  ✓ Returning root container (1 folder with " 
                       << library_->size() << " videos)" << utils::colors::RESET << std::endl;
         }
@@ -83,10 +85,11 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
         numberReturned = 0;
         didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
              << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n"
+             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n"
              << "</DIDL-Lite>";
         
-        if (utils::verboseLevel >= 2) {
+        if (utils::verboseLevel >= 1) {
             std::cout << utils::colors::YELLOW << "  ⚠ Unknown ObjectID: " << objectId << utils::colors::RESET << std::endl;
         }
     }
