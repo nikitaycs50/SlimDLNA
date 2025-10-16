@@ -35,6 +35,9 @@ std::string getMimeType(const std::string& filename);
 // URL encode a string
 std::string urlEncode(const std::string& str);
 
+// URL decode a string
+std::string urlDecode(const std::string& str);
+
 // Generate a UUID string
 std::string generateUUID();
 

@@ -20,33 +20,76 @@ std::string ContentDirectory::extractValue(const std::string& xml, const std::st
     return xml.substr(start, end - start);
 }
 
-std::string ContentDirectory::handleBrowse(const std::string& /*objectId*/,
-                                          const std::string& /*browseFlag*/,
+std::string ContentDirectory::handleBrowse(const std::string& objectId,
+                                          const std::string& browseFlag,
                                           const std::string& /*filter*/,
                                           int startingIndex,
                                           int requestedCount,
                                           int& numberReturned,
                                           int& totalMatches) {
-    std::cout << utils::colors::CYAN << "  📂 Browse: Start=" << startingIndex 
-              << ", Count=" << requestedCount 
-              << ", Total=" << library_->size() << utils::colors::RESET << std::endl;
+    std::cout << utils::colors::CYAN << "  📂 Browse: ObjectID=\"" << objectId 
+              << "\", Flag=\"" << browseFlag
+              << "\", Start=" << startingIndex 
+              << ", Count=" << requestedCount << utils::colors::RESET << std::endl;
     
-    // Generate DIDL-Lite response with video list
-    std::string didl = library_->generateBrowseResponse(startingIndex, requestedCount, totalMatches);
+    std::ostringstream didl;
     
-    // Calculate number returned
-    int end = startingIndex + requestedCount;
-    if (requestedCount == 0 || end > totalMatches) {
-        end = totalMatches;
+    // Handle root container (ObjectID = "0")
+    if (objectId == "0" || objectId.empty()) {
+        // Return a single "All Videos" container
+        totalMatches = 1;
+        numberReturned = 1;
+        
+        std::string local_ip = utils::getLocalIP();
+        
+        didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
+             << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n"
+             << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
+             << "    <dc:title>All Videos</dc:title>\n"
+             << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
+             << "    <upnp:storageUsed>-1</upnp:storageUsed>\n"
+             << "    <upnp:childCount>" << library_->size() << "</upnp:childCount>\n"
+             << "  </container>\n"
+             << "</DIDL-Lite>";
+        
+        if (utils::verboseLevel >= 2) {
+            std::cout << utils::colors::GREEN << "  ✓ Returning root container (1 folder with " 
+                      << library_->size() << " videos)" << utils::colors::RESET << std::endl;
+        }
     }
-    numberReturned = end - startingIndex;
-    
-    if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::GREEN << "  ✓ Returning " << numberReturned 
-                  << " items (of " << totalMatches << " total)" << utils::colors::RESET << std::endl;
+    // Handle video list (ObjectID = "1")  
+    else if (objectId == "1") {
+        // Return actual video items
+        didl << library_->generateBrowseResponse(startingIndex, requestedCount, totalMatches);
+        
+        // Calculate number returned
+        int end = startingIndex + requestedCount;
+        if (requestedCount == 0 || end > totalMatches) {
+            end = totalMatches;
+        }
+        numberReturned = end - startingIndex;
+        
+        if (utils::verboseLevel >= 2) {
+            std::cout << utils::colors::GREEN << "  ✓ Returning " << numberReturned 
+                      << " videos (of " << totalMatches << " total)" << utils::colors::RESET << std::endl;
+        }
+    }
+    // Unknown ObjectID
+    else {
+        totalMatches = 0;
+        numberReturned = 0;
+        didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
+             << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n"
+             << "</DIDL-Lite>";
+        
+        if (utils::verboseLevel >= 1) {
+            std::cout << utils::colors::YELLOW << "  ⚠ Unknown ObjectID: " << objectId << utils::colors::RESET << std::endl;
+        }
     }
     
-    return didl;
+    return didl.str();
 }
 
 std::string ContentDirectory::generateSOAPResponse(const std::string& action,

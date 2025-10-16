@@ -193,7 +193,7 @@ void SSDPResponder::sendResponse(const std::string& st, struct sockaddr_in& to_a
              << "CACHE-CONTROL: max-age=1800\r\n"
              << "EXT:\r\n"
              << "LOCATION: " << location << "\r\n"
-             << "SERVER: macOS/24.6.0 UPnP/1.0 SlimDLNA/1.0\r\n"
+             << "SERVER: macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0\r\n"
              << "ST: " << st << "\r\n"
              << "USN: uuid:" << uuid_ << "::" << st << "\r\n"
              << "DATE: " << utils::getHttpDate() << "\r\n"
@@ -261,7 +261,7 @@ void SSDPResponder::sendNotify() {
                << "LOCATION: " << location << "\r\n"
                << "NT: " << nt << "\r\n"
                << "NTS: ssdp:alive\r\n"
-               << "SERVER: macOS/24.6.0 UPnP/1.0 SlimDLNA/1.0\r\n"
+               << "SERVER: macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0\r\n"
                << "USN: uuid:" << uuid_ << "::" << nt << "\r\n"
                << "\r\n";
         

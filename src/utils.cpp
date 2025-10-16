@@ -104,6 +104,31 @@ std::string urlEncode(const std::string& str) {
     return escaped.str();
 }
 
+std::string urlDecode(const std::string& str) {
+    std::string result;
+    result.reserve(str.length());
+    
+    for (size_t i = 0; i < str.length(); ++i) {
+        if (str[i] == '%' && i + 2 < str.length()) {
+            // Decode %XX
+            int value;
+            std::istringstream is(str.substr(i + 1, 2));
+            if (is >> std::hex >> value) {
+                result += static_cast<char>(value);
+                i += 2;
+            } else {
+                result += str[i];
+            }
+        } else if (str[i] == '+') {
+            result += ' ';
+        } else {
+            result += str[i];
+        }
+    }
+    
+    return result;
+}
+
 std::string generateUUID() {
     std::random_device rd;
     std::mt19937 gen(rd());

@@ -30,9 +30,9 @@ bool HTTPServer::start() {
         return true;
     }
     
-    // Start MHD daemon
+    // Start MHD daemon (without MHD_USE_DEBUG to suppress benign socket errors)
     daemon_ = MHD_start_daemon(
-        MHD_USE_SELECT_INTERNALLY | MHD_USE_DEBUG,
+        MHD_USE_SELECT_INTERNALLY,
         port_,
         nullptr, nullptr,
         &HTTPServer::handleRequest, this,
@@ -203,7 +203,8 @@ MHD_Result HTTPServer::handleRequest(void* cls,
             
             struct MHD_Response* response = MHD_create_response_from_buffer(
                 xml.length(), (void*)xml.c_str(), MHD_RESPMEM_MUST_COPY);
-            MHD_add_response_header(response, "Content-Type", "text/xml");
+            MHD_add_response_header(response, "Content-Type", "text/xml; charset=\"utf-8\"");
+            MHD_add_response_header(response, "Server", "macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0");
             MHD_Result ret = MHD_queue_response(connection, 200, response);
             MHD_destroy_response(response);
             return ret;
@@ -218,7 +219,8 @@ MHD_Result HTTPServer::handleRequest(void* cls,
             
             struct MHD_Response* response = MHD_create_response_from_buffer(
                 xml.length(), (void*)xml.c_str(), MHD_RESPMEM_MUST_COPY);
-            MHD_add_response_header(response, "Content-Type", "text/xml");
+            MHD_add_response_header(response, "Content-Type", "text/xml; charset=\"utf-8\"");
+            MHD_add_response_header(response, "Server", "macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0");
             MHD_Result ret = MHD_queue_response(connection, 200, response);
             MHD_destroy_response(response);
             return ret;
@@ -300,12 +302,18 @@ MHD_Result HTTPServer::handleVideoRequest(struct MHD_Connection* connection, con
         std::cout << utils::colors::MAGENTA << "  🎬 Video request: " << path << utils::colors::RESET << std::endl;
     }
     
-    // URL decode the path
-    // Find the video file by filename
+    // URL decode the path to get the actual filename
+    std::string decoded_path = utils::urlDecode(path);
+    
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::BLUE << "  🔍 Decoded path: " << decoded_path << utils::colors::RESET << std::endl;
+    }
+    
+    // Find the video file by filename (compare with decoded path)
     const VideoFile* video = nullptr;
     for (size_t i = 0; i < library_->size(); ++i) {
         const VideoFile* v = library_->getVideoByIndex(i);
-        if (v && utils::urlEncode(v->filename) == path) {
+        if (v && v->filename == decoded_path) {
             video = v;
             if (utils::verboseLevel >= 2) {
                 std::cout << utils::colors::GREEN << "  ✓ Found: " << v->filename 
@@ -335,20 +343,34 @@ MHD_Result HTTPServer::handleVideoRequest(struct MHD_Connection* connection, con
     return sendFileRange(connection, video, range_header);
 }
 
+// Context for file streaming with range support
+struct FileStreamContext {
+    FILE* file;
+    uint64_t offset;  // Start offset for range requests
+};
+
+// Callback for streaming file content
+static ssize_t file_reader_callback(void* cls, uint64_t pos, char* buf, size_t max) {
+    FileStreamContext* ctx = (FileStreamContext*)cls;
+    // Seek to absolute position: offset + pos
+    fseek(ctx->file, ctx->offset + pos, SEEK_SET);
+    return fread(buf, 1, max, ctx->file);
+}
+
+// Callback to close file when done
+static void file_free_callback(void* cls) {
+    FileStreamContext* ctx = (FileStreamContext*)cls;
+    if (ctx) {
+        if (ctx->file) {
+            fclose(ctx->file);
+        }
+        delete ctx;
+    }
+}
+
 MHD_Result HTTPServer::sendFileRange(struct MHD_Connection* connection,
                                     const VideoFile* video,
                                     const char* range_header) {
-    // Open file
-    FILE* file = fopen(video->path.c_str(), "rb");
-    if (!file) {
-        const char* error = "Cannot open file";
-        struct MHD_Response* response = MHD_create_response_from_buffer(
-            strlen(error), (void*)error, MHD_RESPMEM_PERSISTENT);
-        MHD_Result ret = MHD_queue_response(connection, 500, response);
-        MHD_destroy_response(response);
-        return ret;
-    }
-    
     uint64_t file_size = video->size;
     uint64_t start = 0;
     uint64_t end = file_size - 1;
@@ -376,20 +398,13 @@ MHD_Result HTTPServer::sendFileRange(struct MHD_Connection* connection,
         }
     }
     
-    // Seek to start position
-    fseek(file, start, SEEK_SET);
-    
     // Calculate content length
     uint64_t content_length = end - start + 1;
     
-    // Read file content
-    char* buffer = new char[content_length];
-    size_t bytes_read = fread(buffer, 1, content_length, file);
-    fclose(file);
-    
-    if (bytes_read != content_length) {
-        delete[] buffer;
-        const char* error = "Read error";
+    // Open file
+    FILE* file = fopen(video->path.c_str(), "rb");
+    if (!file) {
+        const char* error = "Cannot open file";
         struct MHD_Response* response = MHD_create_response_from_buffer(
             strlen(error), (void*)error, MHD_RESPMEM_PERSISTENT);
         MHD_Result ret = MHD_queue_response(connection, 500, response);
@@ -397,18 +412,35 @@ MHD_Result HTTPServer::sendFileRange(struct MHD_Connection* connection,
         return ret;
     }
     
-    // Create response
-    struct MHD_Response* response = MHD_create_response_from_buffer(
-        content_length, buffer, MHD_RESPMEM_MUST_FREE);
+    // Create streaming context with range offset
+    FileStreamContext* ctx = new FileStreamContext();
+    ctx->file = file;
+    ctx->offset = start;  // Store the starting offset for range requests
     
-    // Set headers
-    MHD_add_response_header(response, "Content-Type", video->getMimeType().c_str());
+    // Create response with callback (efficient for large files!)
+    struct MHD_Response* response = MHD_create_response_from_callback(
+        content_length,
+        64 * 1024,  // 64KB buffer size for better performance
+        &file_reader_callback,
+        ctx,
+        &file_free_callback
+    );
+    
+    // Set headers with proper string management
+    std::string mime_type = video->getMimeType();
+    MHD_add_response_header(response, "Content-Type", mime_type.c_str());
     MHD_add_response_header(response, "Accept-Ranges", "bytes");
     
     if (status_code == 206) {
-        std::ostringstream range_resp;
-        range_resp << "bytes " << start << "-" << end << "/" << file_size;
-        MHD_add_response_header(response, "Content-Range", range_resp.str().c_str());
+        std::string content_range = "bytes " + std::to_string(start) + "-" + std::to_string(end) + "/" + std::to_string(file_size);
+        MHD_add_response_header(response, "Content-Range", content_range.c_str());
+    }
+    
+    if (utils::verboseLevel >= 1) {
+        std::cout << utils::colors::GREEN << "  ✓ Streaming: " 
+                  << utils::formatFileSize(content_length) 
+                  << (status_code == 206 ? " (partial)" : " (full)")
+                  << utils::colors::RESET << std::endl;
     }
     
     MHD_Result ret = MHD_queue_response(connection, status_code, response);
@@ -430,7 +462,8 @@ MHD_Result HTTPServer::handleDescriptionRequest(struct MHD_Connection* connectio
     struct MHD_Response* response = MHD_create_response_from_buffer(
         xml.length(), (void*)xml.c_str(), MHD_RESPMEM_MUST_COPY);
     
-    MHD_add_response_header(response, "Content-Type", "text/xml");
+    MHD_add_response_header(response, "Content-Type", "text/xml; charset=\"utf-8\"");
+    MHD_add_response_header(response, "Server", "macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0");
     MHD_Result ret = MHD_queue_response(connection, 200, response);
     MHD_destroy_response(response);
     
@@ -454,6 +487,7 @@ MHD_Result HTTPServer::handleControlRequest(struct MHD_Connection* connection, c
         response_xml.length(), (void*)response_xml.c_str(), MHD_RESPMEM_MUST_COPY);
     
     MHD_add_response_header(response, "Content-Type", "text/xml; charset=\"utf-8\"");
+    MHD_add_response_header(response, "Server", "macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0");
     MHD_add_response_header(response, "EXT", "");
     MHD_Result ret = MHD_queue_response(connection, 200, response);
     MHD_destroy_response(response);
@@ -554,6 +588,8 @@ MHD_Result HTTPServer::handleConnectionManagerControl(struct MHD_Connection* con
         response_str.length(), (void*)response_str.c_str(), MHD_RESPMEM_MUST_COPY);
     
     MHD_add_response_header(response, "Content-Type", "text/xml; charset=\"utf-8\"");
+    MHD_add_response_header(response, "Server", "macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0");
+    MHD_add_response_header(response, "EXT", "");
     MHD_Result ret = MHD_queue_response(connection, 200, response);
     MHD_destroy_response(response);
     
