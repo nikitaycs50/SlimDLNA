@@ -27,10 +27,12 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
                                           int requestedCount,
                                           int& numberReturned,
                                           int& totalMatches) {
-    std::cout << utils::colors::CYAN << "  📂 Browse: ObjectID=\"" << objectId 
-              << "\", Flag=\"" << browseFlag
-              << "\", Start=" << startingIndex 
-              << ", Count=" << requestedCount << utils::colors::RESET << std::endl;
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::CYAN << "  📂 Browse: ObjectID=\"" << objectId 
+                  << "\", Flag=\"" << browseFlag
+                  << "\", Start=" << startingIndex 
+                  << ", Count=" << requestedCount << utils::colors::RESET << std::endl;
+    }
     
     std::ostringstream didl;
     
@@ -53,7 +55,7 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
              << "  </container>\n"
              << "</DIDL-Lite>";
         
-        if (utils::verboseLevel >= 2) {
+        if (utils::verboseLevel >= 3) {
             std::cout << utils::colors::GREEN << "  ✓ Returning root container (1 folder with " 
                       << library_->size() << " videos)" << utils::colors::RESET << std::endl;
         }
@@ -70,7 +72,7 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
         }
         numberReturned = end - startingIndex;
         
-        if (utils::verboseLevel >= 2) {
+        if (utils::verboseLevel >= 3) {
             std::cout << utils::colors::GREEN << "  ✓ Returning " << numberReturned 
                       << " videos (of " << totalMatches << " total)" << utils::colors::RESET << std::endl;
         }
@@ -84,7 +86,7 @@ std::string ContentDirectory::handleBrowse(const std::string& objectId,
              << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n"
              << "</DIDL-Lite>";
         
-        if (utils::verboseLevel >= 1) {
+        if (utils::verboseLevel >= 2) {
             std::cout << utils::colors::YELLOW << "  ⚠ Unknown ObjectID: " << objectId << utils::colors::RESET << std::endl;
         }
     }
@@ -117,7 +119,9 @@ std::string ContentDirectory::generateSOAPResponse(const std::string& action,
 }
 
 std::string ContentDirectory::handleSOAPRequest(const std::string& soapAction, const std::string& body) {
-    std::cout << utils::colors::GREY << "  🔧 SOAP: " << soapAction << utils::colors::RESET << std::endl;
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::GREY << "  🔧 SOAP: " << soapAction << utils::colors::RESET << std::endl;
+    }
     
     // Verbose: Print SOAP request body
     if (utils::verboseLevel >= 3) {
@@ -174,7 +178,7 @@ std::string ContentDirectory::handleSOAPRequest(const std::string& soapAction, c
 }
 
 std::string ContentDirectory::handleGetSearchCapabilities() {
-    if (utils::verboseLevel >= 2) {
+    if (utils::verboseLevel >= 3) {
         std::cout << utils::colors::CYAN << "  → GetSearchCapabilities" << utils::colors::RESET << std::endl;
     }
     
@@ -200,7 +204,7 @@ std::string ContentDirectory::handleGetSearchCapabilities() {
 }
 
 std::string ContentDirectory::handleGetSortCapabilities() {
-    if (utils::verboseLevel >= 2) {
+    if (utils::verboseLevel >= 3) {
         std::cout << utils::colors::CYAN << "  → GetSortCapabilities" << utils::colors::RESET << std::endl;
     }
     
@@ -226,7 +230,7 @@ std::string ContentDirectory::handleGetSortCapabilities() {
 }
 
 std::string ContentDirectory::handleGetSystemUpdateID() {
-    if (utils::verboseLevel >= 2) {
+    if (utils::verboseLevel >= 3) {
         std::cout << utils::colors::CYAN << "  → GetSystemUpdateID" << utils::colors::RESET << std::endl;
     }
     

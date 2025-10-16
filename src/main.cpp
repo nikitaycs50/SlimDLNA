@@ -72,8 +72,8 @@ int main(int argc, char* argv[]) {
         }
     }
     
-    if (utils::verboseLevel > 0) {
-        std::cout << utils::colors::BLUE << "🔍 Verbose logging level: " << utils::verboseLevel << utils::colors::RESET << std::endl;
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::BLUE << "🔍 Verbose mode: Level " << utils::verboseLevel << utils::colors::RESET << std::endl;
         std::cout << std::endl;
     }
     

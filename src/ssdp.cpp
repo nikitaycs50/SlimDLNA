@@ -137,9 +137,9 @@ void SSDPResponder::handleMSearch(const std::string& message, struct sockaddr_in
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, INET_ADDRSTRLEN);
     
-    // Verbose: Print full M-SEARCH message
+    // Verbose: Print full M-SEARCH message (only at max verbosity)
     if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "📥 Full M-SEARCH from " << from_ip << ":" << utils::colors::RESET << std::endl;
+        std::cout << utils::colors::BLUE << "  📥 Full M-SEARCH from " << from_ip << ":" << utils::colors::RESET << std::endl;
         std::cout << utils::colors::GREY << message << utils::colors::RESET << std::endl;
     }
     
@@ -173,7 +173,9 @@ void SSDPResponder::handleMSearch(const std::string& message, struct sockaddr_in
         st = "unknown";
     }
     
-    std::cout << utils::colors::GREY << "  📡 M-SEARCH from " << from_ip << " (" << st << ")" << utils::colors::RESET << std::endl;
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::GREY << "  📡 M-SEARCH from " << from_ip << " (" << st << ")" << utils::colors::RESET << std::endl;
+    }
     
     // Respond to relevant search targets
     if (st == "ssdp:all" || st == "upnp:rootdevice" || 
@@ -205,13 +207,15 @@ void SSDPResponder::sendResponse(const std::string& st, struct sockaddr_in& to_a
     sendto(sock_, response_str.c_str(), response_str.length(), 0,
            (struct sockaddr*)&to_addr, sizeof(to_addr));
     
-    char to_ip[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &to_addr.sin_addr, to_ip, INET_ADDRSTRLEN);
-    std::cout << utils::colors::GREY << "  📤 SSDP response sent to " << to_ip << utils::colors::RESET << std::endl;
+    if (utils::verboseLevel >= 2) {
+        char to_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &to_addr.sin_addr, to_ip, INET_ADDRSTRLEN);
+        std::cout << utils::colors::GREY << "  📤 SSDP response to " << to_ip << utils::colors::RESET << std::endl;
+    }
     
     // Verbose: Print full SSDP response
-    if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::BLUE << "📤 Full SSDP Response:" << utils::colors::RESET << std::endl;
+    if (utils::verboseLevel >= 3) {
+        std::cout << utils::colors::BLUE << "  📤 Full SSDP Response:" << utils::colors::RESET << std::endl;
         std::cout << utils::colors::GREY << response_str << utils::colors::RESET << std::endl;
     }
 }
@@ -269,12 +273,12 @@ void SSDPResponder::sendNotify() {
         sendto(sock_, notify_str.c_str(), notify_str.length(), 0,
                (struct sockaddr*)&notify_addr, sizeof(notify_addr));
         
-        if (utils::verboseLevel >= 1) {
-            std::cout << utils::colors::GREY << "  📢 NOTIFY sent: " << nt << utils::colors::RESET << std::endl;
+        if (utils::verboseLevel >= 2) {
+            std::cout << utils::colors::GREY << "  📢 NOTIFY: " << nt << utils::colors::RESET << std::endl;
         }
         
         if (utils::verboseLevel >= 3) {
-            std::cout << utils::colors::BLUE << "📢 Full NOTIFY:" << utils::colors::RESET << std::endl;
+            std::cout << utils::colors::BLUE << "  📢 Full NOTIFY:" << utils::colors::RESET << std::endl;
             std::cout << utils::colors::GREY << notify_str << utils::colors::RESET << std::endl;
         }
     }

@@ -92,11 +92,14 @@ MHD_Result HTTPServer::handleRequest(void* cls,
         client_ip = ip_str;
     }
     
-    std::cout << utils::colors::GREY << "  " << method_str << " " << url_str 
-              << utils::colors::BLUE << " from " << client_ip << utils::colors::RESET << std::endl;
+    // Only log requests in verbose mode
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::GREY << "  " << method_str << " " << url_str 
+                  << utils::colors::BLUE << " from " << client_ip << utils::colors::RESET << std::endl;
+    }
     
     // Verbose: Print request headers
-    if (utils::verboseLevel >= 2) {
+    if (utils::verboseLevel >= 3) {
         std::cout << utils::colors::BLUE << "  📋 Request headers:" << utils::colors::RESET << std::endl;
         const char* user_agent = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "User-Agent");
         if (user_agent) {
@@ -123,11 +126,11 @@ MHD_Result HTTPServer::handleRequest(void* cls,
             const char* nt = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "NT");
             const char* sid_header = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "SID");
             
-            if (utils::verboseLevel >= 1) {
+            if (utils::verboseLevel >= 2) {
                 std::cout << utils::colors::CYAN << "  → Event subscription for " << url_str << utils::colors::RESET << std::endl;
             }
             
-            if (utils::verboseLevel >= 2) {
+            if (utils::verboseLevel >= 3) {
                 if (callback) std::cout << utils::colors::GREY << "    CALLBACK: " << callback << utils::colors::RESET << std::endl;
                 if (nt) std::cout << utils::colors::GREY << "    NT: " << nt << utils::colors::RESET << std::endl;
                 if (sid_header) std::cout << utils::colors::GREY << "    SID: " << sid_header << utils::colors::RESET << std::endl;
@@ -149,7 +152,7 @@ MHD_Result HTTPServer::handleRequest(void* cls,
             MHD_add_response_header(response, "TIMEOUT", "Second-1800");
             MHD_add_response_header(response, "Server", "macOS/24.6.0 UPnP/1.0 SlimDLNA/1.0");
             
-            if (utils::verboseLevel >= 2) {
+            if (utils::verboseLevel >= 3) {
                 std::cout << utils::colors::GREEN << "  ✓ Subscription ID: " << sid << utils::colors::RESET << std::endl;
             }
             
@@ -177,7 +180,7 @@ MHD_Result HTTPServer::handleRequest(void* cls,
     // Handle UNSUBSCRIBE requests
     if (method_str == "UNSUBSCRIBE") {
         if (url_str == "/event/ContentDirectory" || url_str == "/event/ConnectionManager") {
-            if (utils::verboseLevel >= 1) {
+            if (utils::verboseLevel >= 2) {
                 std::cout << utils::colors::GREY << "  → Event unsubscription" << utils::colors::RESET << std::endl;
             }
             
@@ -266,12 +269,12 @@ MHD_Result HTTPServer::handleRequest(void* cls,
         // Route to appropriate handler based on URL
         MHD_Result result;
         if (url_str == "/control/ContentDirectory") {
-            if (utils::verboseLevel >= 1) {
+            if (utils::verboseLevel >= 2) {
                 std::cout << utils::colors::CYAN << "  → ContentDirectory control" << utils::colors::RESET << std::endl;
             }
             result = server->handleControlRequest(connection, post_data->body);
         } else if (url_str == "/control/ConnectionManager") {
-            if (utils::verboseLevel >= 1) {
+            if (utils::verboseLevel >= 2) {
                 std::cout << utils::colors::CYAN << "  → ConnectionManager control" << utils::colors::RESET << std::endl;
             }
             result = server->handleConnectionManagerControl(connection, post_data->body);
@@ -298,15 +301,11 @@ MHD_Result HTTPServer::handleRequest(void* cls,
 }
 
 MHD_Result HTTPServer::handleVideoRequest(struct MHD_Connection* connection, const std::string& path) {
-    if (utils::verboseLevel >= 1) {
-        std::cout << utils::colors::MAGENTA << "  🎬 Video request: " << path << utils::colors::RESET << std::endl;
-    }
-    
     // URL decode the path to get the actual filename
     std::string decoded_path = utils::urlDecode(path);
     
     if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::BLUE << "  🔍 Decoded path: " << decoded_path << utils::colors::RESET << std::endl;
+        std::cout << utils::colors::MAGENTA << "  🎬 Video request: " << decoded_path << utils::colors::RESET << std::endl;
     }
     
     // Find the video file by filename (compare with decoded path)
@@ -315,7 +314,7 @@ MHD_Result HTTPServer::handleVideoRequest(struct MHD_Connection* connection, con
         const VideoFile* v = library_->getVideoByIndex(i);
         if (v && v->filename == decoded_path) {
             video = v;
-            if (utils::verboseLevel >= 2) {
+            if (utils::verboseLevel >= 3) {
                 std::cout << utils::colors::GREEN << "  ✓ Found: " << v->filename 
                          << " (" << utils::formatFileSize(v->size) << ")" << utils::colors::RESET << std::endl;
             }
@@ -336,7 +335,7 @@ MHD_Result HTTPServer::handleVideoRequest(struct MHD_Connection* connection, con
     // Get Range header
     const char* range_header = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "Range");
     
-    if (utils::verboseLevel >= 2 && range_header) {
+    if (utils::verboseLevel >= 3 && range_header) {
         std::cout << utils::colors::BLUE << "  📍 Range: " << range_header << utils::colors::RESET << std::endl;
     }
     
@@ -436,7 +435,7 @@ MHD_Result HTTPServer::sendFileRange(struct MHD_Connection* connection,
         MHD_add_response_header(response, "Content-Range", content_range.c_str());
     }
     
-    if (utils::verboseLevel >= 1) {
+    if (utils::verboseLevel >= 2) {
         std::cout << utils::colors::GREEN << "  ✓ Streaming: " 
                   << utils::formatFileSize(content_length) 
                   << (status_code == 206 ? " (partial)" : " (full)")
@@ -478,7 +477,7 @@ MHD_Result HTTPServer::handleControlRequest(struct MHD_Connection* connection, c
     // Handle ContentDirectory requests
     std::string response_xml = contentDir_->handleSOAPRequest(action, body);
     
-    if (utils::verboseLevel >= 2) {
+    if (utils::verboseLevel >= 3) {
         std::cout << utils::colors::GREEN << "  ✓ Response size: " << response_xml.length() 
                   << " bytes" << utils::colors::RESET << std::endl;
     }
@@ -492,7 +491,7 @@ MHD_Result HTTPServer::handleControlRequest(struct MHD_Connection* connection, c
     MHD_Result ret = MHD_queue_response(connection, 200, response);
     MHD_destroy_response(response);
     
-    if (utils::verboseLevel >= 1) {
+    if (utils::verboseLevel >= 2) {
         std::cout << utils::colors::GREEN << "  ✓ SOAP response sent" << utils::colors::RESET << std::endl;
     }
     
@@ -504,7 +503,7 @@ MHD_Result HTTPServer::handleConnectionManagerControl(struct MHD_Connection* con
     const char* soap_action = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "SOAPACTION");
     std::string action = soap_action ? soap_action : "";
     
-    if (utils::verboseLevel >= 2) {
+    if (utils::verboseLevel >= 3) {
         std::cout << utils::colors::BLUE << "  🔧 ConnectionManager SOAP: " << action << utils::colors::RESET << std::endl;
     }
     
@@ -701,8 +700,8 @@ void HTTPServer::sendInitialEventNotification(const std::string& callback_url, c
     send(sock, request.c_str(), request.length(), 0);
     close(sock);
     
-    if (utils::verboseLevel >= 1) {
-        std::cout << utils::colors::GREEN << "  ✓ Initial event sent to " << host << ":" << port << path 
+    if (utils::verboseLevel >= 2) {
+        std::cout << utils::colors::GREEN << "  ✓ Initial event to " << host << ":" << port 
                   << " (" << service_type << ")" << utils::colors::RESET << std::endl;
     }
     
