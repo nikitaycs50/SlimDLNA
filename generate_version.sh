@@ -3,7 +3,7 @@
 
 VERSION_FILE="version.txt"
 VERSION_HEADER="src/version.h"
-APP_VERSION="1.0.0"
+APP_VERSION="1.1.0"
 
 # Read current build number
 if [ -f "$VERSION_FILE" ]; then

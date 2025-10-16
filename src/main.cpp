@@ -23,18 +23,23 @@ void printUsage(const char* program) {
     std::cout << "Usage: " << program << " [OPTIONS] [path]" << std::endl;
     std::cout << std::endl;
     std::cout << "Options:" << std::endl;
-    std::cout << "  -v, -vv, -vvv    Verbose logging (more v's = more verbose)" << std::endl;
-    std::cout << "  -n, --name NAME  Server name (default: SlimDLNA)" << std::endl;
-    std::cout << "  -h, --help       Show this help message" << std::endl;
+    std::cout << "  -v, -vv, -vvv      Verbose logging (more v's = more verbose)" << std::endl;
+    std::cout << "  -n, --name NAME    Server name (default: SlimDLNA)" << std::endl;
+    std::cout << "  -t, --transcode    Enable transcoding for old TVs (DEFAULT)" << std::endl;
+    std::cout << "  -nt, --notranscode Disable transcoding (direct streaming)" << std::endl;
+    std::cout << "  -h, --help         Show this help message" << std::endl;
     std::cout << std::endl;
     std::cout << "Arguments:" << std::endl;
     std::cout << "  path             Directory to scan for video files (default: ~/Movies/)" << std::endl;
     std::cout << std::endl;
     std::cout << "Examples:" << std::endl;
-    std::cout << "  " << program << std::endl;
-    std::cout << "  " << program << " -vvv" << std::endl;
-    std::cout << "  " << program << " --name \"My Videos\" ~/Videos" << std::endl;
-    std::cout << "  " << program << " -vv -n MediaCenter /path/to/videos" << std::endl;
+    std::cout << "  " << program << "                           # Default (transcode enabled)" << std::endl;
+    std::cout << "  " << program << " -nt ~/Videos              # Direct streaming (faster, no transcode)" << std::endl;
+    std::cout << "  " << program << " --name \"My Videos\"        # Custom server name" << std::endl;
+    std::cout << "  " << program << " -vv /path/to/videos       # Verbose mode" << std::endl;
+    std::cout << std::endl;
+    std::cout << "Note: Transcoding is ON by default for maximum compatibility with old TVs." << std::endl;
+    std::cout << "      Use -nt to disable if your videos are already TV-compatible." << std::endl;
 }
 
 int main(int argc, char* argv[]) {
@@ -49,6 +54,7 @@ int main(int argc, char* argv[]) {
     // Parse command line arguments
     std::string scan_path = "~/Movies/";
     std::string server_name = "SlimDLNA";
+    bool transcode = true;  // Default: transcode ON for old TV compatibility
     
     for (int i = 1; i < argc; i++) {
         std::string arg(argv[i]);
@@ -66,6 +72,10 @@ int main(int argc, char* argv[]) {
             if (i + 1 < argc) {
                 server_name = argv[++i];
             }
+        } else if (arg == "-t" || arg == "--transcode") {
+            transcode = true;
+        } else if (arg == "-nt" || arg == "--notranscode") {
+            transcode = false;
         } else if (arg[0] != '-') {
             // It's a path
             scan_path = arg;
@@ -77,8 +87,11 @@ int main(int argc, char* argv[]) {
         std::cout << std::endl;
     }
     
-    // Show server name
+    // Show server configuration
     std::cout << utils::colors::CYAN << "📡 Server name: " << utils::colors::WHITE << server_name << utils::colors::RESET << std::endl;
+    std::cout << utils::colors::CYAN << "🔄 Transcoding: " << utils::colors::WHITE 
+              << (transcode ? "ENABLED (H.264 for old TVs)" : "DISABLED (direct streaming)") 
+              << utils::colors::RESET << std::endl;
     
     // Expand path (handle ~/)
     scan_path = utils::expandPath(scan_path);
@@ -113,7 +126,7 @@ int main(int argc, char* argv[]) {
     // Step 3: Start HTTP server
     std::cout << utils::colors::CYAN << "Step 3: " << utils::colors::RESET << "Starting HTTP server..." << std::endl;
     const int HTTP_PORT = 8200;
-    HTTPServer httpServer(HTTP_PORT, &library, &contentDir, server_name);
+    HTTPServer httpServer(HTTP_PORT, &library, &contentDir, server_name, transcode);
     
     if (!httpServer.start()) {
         std::cerr << utils::colors::RED << "✗ Failed to start HTTP server" << utils::colors::RESET << std::endl;

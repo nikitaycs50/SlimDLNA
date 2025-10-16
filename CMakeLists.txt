@@ -37,6 +37,7 @@ set(SOURCES
     src/ssdp.cpp
     src/device.cpp
     src/content_directory.cpp
+    src/transcoder.cpp
 )
 
 # Headers
@@ -48,6 +49,7 @@ set(HEADERS
     src/ssdp.h
     src/device.h
     src/content_directory.h
+    src/transcoder.h
 )
 
 # Create executable

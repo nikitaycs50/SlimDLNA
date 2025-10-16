@@ -10,7 +10,8 @@ A lightweight, high-performance DLNA/UPnP media server written in C++ with FFmpe
 - 🎬 **Smart Scanning**: Scans directories recursively and serves the 100 most recently modified videos
 - 📡 **DLNA/UPnP**: Full SSDP discovery and ContentDirectory service implementation
 - ⚡ **HTTP Range Support**: Efficient video streaming with seek support
-- 🎯 **Simple CLI**: Easy-to-use command-line interface
+- 🔄 **Smart Transcoding**: Optional on-the-fly H.264 transcoding for old TV compatibility (7+ years)
+- 🎯 **Simple CLI**: Easy-to-use command-line interface with flexible options
 
 ## Supported Video Formats
 
@@ -66,24 +67,45 @@ The compiled binary will be located at `build/slimdlna`.
 
 ### Basic Usage
 
-Run the server with default settings (scans `~/Movies/`):
+Run the server with default settings (scans `~/Movies/`, transcoding enabled):
 
 ```bash
 ./slimdlna
 ```
 
-### Specify Custom Directory
+### Transcoding Options
 
-Scan a specific directory for video files:
-
+**Default (Transcoding ON)** - Maximum compatibility with old TVs (7+ years):
 ```bash
-./slimdlna ~/Videos
+./slimdlna                    # H.264/AAC transcode for old TVs
+./slimdlna -t ~/Videos        # Explicit transcode enable
 ```
 
-Or with an absolute path:
+**Direct Streaming (Transcoding OFF)** - Faster, for modern devices:
+```bash
+./slimdlna -nt                # No transcoding (direct streaming)
+./slimdlna --notranscode ~/Videos
+```
+
+### Custom Server Name
 
 ```bash
-./slimdlna /path/to/your/videos
+./slimdlna --name "My Videos"
+./slimdlna -n "MediaCenter" ~/Videos
+```
+
+### Verbose Logging
+
+```bash
+./slimdlna -v                 # Basic verbose
+./slimdlna -vv                # Detailed logging
+./slimdlna -vvv               # Full debug output
+```
+
+### Combined Options
+
+```bash
+./slimdlna -vv -n "HomeMovies" -nt ~/Videos
 ```
 
 ### Help
@@ -151,10 +173,20 @@ brew reinstall ffmpeg
 
 ## Performance Notes
 
-- **Scanning Time**: Initial scan time depends on the number of files (typically 1-5 seconds for 100 files)
-- **Memory Usage**: Approximately 20-50 MB for typical usage
-- **CPU Usage**: Minimal during streaming (< 5% on modern hardware)
-- **Network**: Streams video at source bitrate (typically 2-20 Mbps per client)
+### Direct Streaming Mode (`-nt`)
+- **Scanning Time**: 1-5 seconds for 100 files
+- **Memory Usage**: ~20-50 MB
+- **CPU Usage**: Minimal (< 5%)
+- **Network**: Original bitrate (2-20 Mbps)
+
+### Transcoding Mode (Default)
+- **Scanning Time**: Same (1-5 seconds)
+- **Memory Usage**: ~100-200 MB per active stream
+- **CPU Usage**: 50-100% per stream (real-time encoding)
+- **Network**: 3-8 Mbps (optimized for old TVs)
+- **Quality**: H.264 Main Profile, AAC audio, 1080p max
+
+**Recommendation**: Use `-nt` for modern devices (faster, original quality). Use default transcoding for TVs older than ~2018.
 
 ## Architecture
 

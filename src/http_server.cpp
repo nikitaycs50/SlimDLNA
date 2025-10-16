@@ -1,6 +1,7 @@
 #include "http_server.h"
 #include "device.h"
 #include "utils.h"
+#include "transcoder.h"
 #include <iostream>
 #include <fstream>
 #include <cstring>
@@ -16,8 +17,8 @@ struct PostData {
     std::string body;
 };
 
-HTTPServer::HTTPServer(int port, MediaLibrary* library, ContentDirectory* contentDir, const std::string& server_name)
-    : port_(port), library_(library), contentDir_(contentDir), daemon_(nullptr), running_(false), server_name_(server_name) {
+HTTPServer::HTTPServer(int port, MediaLibrary* library, ContentDirectory* contentDir, const std::string& server_name, bool transcode)
+    : port_(port), library_(library), contentDir_(contentDir), daemon_(nullptr), running_(false), server_name_(server_name), transcode_enabled_(transcode) {
     uuid_ = utils::generateUUID();
 }
 
@@ -346,12 +347,19 @@ MHD_Result HTTPServer::handleVideoRequest(struct MHD_Connection* connection, con
 struct FileStreamContext {
     FILE* file;
     uint64_t offset;  // Start offset for range requests
+    Transcoder* transcoder;  // Optional transcoder (nullptr for direct streaming)
 };
 
 // Callback for streaming file content
 static ssize_t file_reader_callback(void* cls, uint64_t pos, char* buf, size_t max) {
     FileStreamContext* ctx = (FileStreamContext*)cls;
-    // Seek to absolute position: offset + pos
+    
+    // For transcoding, just read from pipe (no seeking)
+    if (ctx->transcoder) {
+        return fread(buf, 1, max, ctx->file);
+    }
+    
+    // For direct streaming, seek to absolute position: offset + pos
     fseek(ctx->file, ctx->offset + pos, SEEK_SET);
     return fread(buf, 1, max, ctx->file);
 }
@@ -360,7 +368,10 @@ static ssize_t file_reader_callback(void* cls, uint64_t pos, char* buf, size_t m
 static void file_free_callback(void* cls) {
     FileStreamContext* ctx = (FileStreamContext*)cls;
     if (ctx) {
-        if (ctx->file) {
+        if (ctx->transcoder) {
+            ctx->transcoder->stop();
+            delete ctx->transcoder;
+        } else if (ctx->file) {
             fclose(ctx->file);
         }
         delete ctx;
@@ -399,22 +410,47 @@ MHD_Result HTTPServer::sendFileRange(struct MHD_Connection* connection,
     
     // Calculate content length
     uint64_t content_length = end - start + 1;
+    FILE* file = nullptr;
+    Transcoder* transcoder = nullptr;
     
-    // Open file
-    FILE* file = fopen(video->path.c_str(), "rb");
-    if (!file) {
-        const char* error = "Cannot open file";
-        struct MHD_Response* response = MHD_create_response_from_buffer(
-            strlen(error), (void*)error, MHD_RESPMEM_PERSISTENT);
-        MHD_Result ret = MHD_queue_response(connection, 500, response);
-        MHD_destroy_response(response);
-        return ret;
+    // Choose transcoding or direct streaming
+    if (transcode_enabled_) {
+        // Transcode for old TV compatibility
+        transcoder = new Transcoder();
+        file = transcoder->startTranscode(video, start);
+        
+        if (!file) {
+            delete transcoder;
+            const char* error = "Transcoding failed";
+            struct MHD_Response* response = MHD_create_response_from_buffer(
+                strlen(error), (void*)error, MHD_RESPMEM_PERSISTENT);
+            MHD_Result ret = MHD_queue_response(connection, 500, response);
+            MHD_destroy_response(response);
+            return ret;
+        }
+        
+        // For transcoding, content length is unknown (streaming)
+        content_length = MHD_SIZE_UNKNOWN;
+        status_code = 200;  // No range support when transcoding
+        
+    } else {
+        // Direct streaming (no transcoding)
+        file = fopen(video->path.c_str(), "rb");
+        if (!file) {
+            const char* error = "Cannot open file";
+            struct MHD_Response* response = MHD_create_response_from_buffer(
+                strlen(error), (void*)error, MHD_RESPMEM_PERSISTENT);
+            MHD_Result ret = MHD_queue_response(connection, 500, response);
+            MHD_destroy_response(response);
+            return ret;
+        }
     }
     
-    // Create streaming context with range offset
+    // Create streaming context
     FileStreamContext* ctx = new FileStreamContext();
     ctx->file = file;
-    ctx->offset = start;  // Store the starting offset for range requests
+    ctx->offset = transcode_enabled_ ? 0 : start;  // Offset only for direct streaming
+    ctx->transcoder = transcoder;  // Will be nullptr for direct streaming
     
     // Create response with callback (efficient for large files!)
     struct MHD_Response* response = MHD_create_response_from_callback(
@@ -436,10 +472,14 @@ MHD_Result HTTPServer::sendFileRange(struct MHD_Connection* connection,
     }
     
     if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::GREEN << "  ✓ Streaming: " 
-                  << utils::formatFileSize(content_length) 
-                  << (status_code == 206 ? " (partial)" : " (full)")
-                  << utils::colors::RESET << std::endl;
+        if (transcode_enabled_) {
+            std::cout << utils::colors::GREEN << "  ✓ Streaming (transcoded H.264)" << utils::colors::RESET << std::endl;
+        } else {
+            std::cout << utils::colors::GREEN << "  ✓ Streaming: " 
+                      << utils::formatFileSize(content_length) 
+                      << (status_code == 206 ? " (partial)" : " (full)")
+                      << utils::colors::RESET << std::endl;
+        }
     }
     
     MHD_Result ret = MHD_queue_response(connection, status_code, response);

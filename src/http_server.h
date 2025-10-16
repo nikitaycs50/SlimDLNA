@@ -9,7 +9,7 @@
 
 class HTTPServer {
 public:
-    HTTPServer(int port, MediaLibrary* library, ContentDirectory* contentDir, const std::string& server_name = "SlimDLNA");
+    HTTPServer(int port, MediaLibrary* library, ContentDirectory* contentDir, const std::string& server_name = "SlimDLNA", bool transcode = true);
     ~HTTPServer();
     
     // Start the HTTP server
@@ -35,6 +35,7 @@ private:
     bool running_;
     std::string uuid_;
     std::string server_name_;
+    bool transcode_enabled_;
     
     // Static callback for libmicrohttpd
     static MHD_Result handleRequest(void* cls,

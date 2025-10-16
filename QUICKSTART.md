@@ -31,10 +31,15 @@ make
 ```bash
 # From the build directory
 cd build
+
+# Default mode (transcoding for old TVs)
 ./slimdlna
 
-# Or with a custom directory
-./slimdlna ~/Videos
+# Direct streaming (faster, for modern devices)
+./slimdlna -nt ~/Videos
+
+# With custom name
+./slimdlna --name "My Videos"
 ```
 
 ## First Time Usage
@@ -62,11 +67,17 @@ cd build
 ## Common Commands
 
 ```bash
-# Default usage (scans ~/Movies/)
+# Default (transcoding enabled for old TVs)
 ./slimdlna
 
-# Scan specific directory
-./slimdlna /path/to/videos
+# Direct streaming (no transcoding, faster)
+./slimdlna -nt
+
+# Custom directory
+./slimdlna ~/Videos
+
+# Verbose mode
+./slimdlna -vv
 
 # Show help
 ./slimdlna --help
