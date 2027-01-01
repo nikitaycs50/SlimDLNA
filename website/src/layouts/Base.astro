@@ -62,6 +62,7 @@ const schema = graph({ title, description, url: canonical, image, type: kind, ab
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={image} />
     {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(schema).replace(/</g, '\\u003c')} />}
+    <script is:inline src="https://analytics.ahrefs.com/analytics.js" data-key="2jLJdEJXluVXn83k0oSytQ" async></script>
   </head>
   <body>
     {glow && <img class="glow" src={await light(glow)} alt="" />}
@@ -87,7 +88,7 @@ const schema = graph({ title, description, url: canonical, image, type: kind, ab
           <a href={`${site.github}/issues`}>Report a problem</a>
         </nav>
         <div>
-        <p>SlimDLNA {site.version} is free and open source under the MIT license. This website sets no cookies and does not track you.</p>
+        <p>SlimDLNA {site.version} is free and open source under the MIT license. This website sets no cookies. It counts visits with <a href="https://ahrefs.com/web-analytics">Ahrefs Web Analytics</a>.</p>
         <p>© 2025-2027 <a href="https://nikitay.com/">NikitaY.com</a>. TV brands belong to their owners, who are not connected with SlimDLNA.</p>
         </div>
       </div>
