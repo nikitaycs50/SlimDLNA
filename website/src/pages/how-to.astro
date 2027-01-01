@@ -1,0 +1,102 @@
+---
+import Base from '../layouts/Base.astro';
+import Command from '../components/Command.astro';
+import Shot from '../components/Shot.astro';
+import GetIt from '../components/GetIt.astro';
+import web from '../assets/shots/web-status.png';
+---
+<Base title="How to stream videos from a Mac to your TV with SlimDLNA" description="Start the server, find it on your TV, play your videos, and fix common problems: TV does not list the server, video does not play, folders look empty.">
+  <div class="wrap page-head">
+    <h1>How to watch your videos with SlimDLNA</h1>
+    <p class="lead">From starting the server to fixing a stubborn TV. If you have not installed it yet, <a href="/get/">start here</a>.</p>
+  </div>
+
+  <div class="wrap with-toc">
+    <nav class="toc" aria-label="On this page">
+      <a href="#start">Start the server</a>
+      <a href="#tv">Find it on your TV</a>
+      <a href="#phone">Control it from your phone</a>
+      <a href="#library">Organize your library</a>
+      <a href="#problems">Fix problems</a>
+      <a href="#options">All options</a>
+    </nav>
+    <div class="prose">
+      <h2 id="start">Start the server</h2>
+      <p>Open the Terminal app and type the name of the program and your folder. Without a folder, SlimDLNA uses <code>~/Movies</code>.</p>
+      <Command code="slimdlna ~/Movies" />
+      <p>If you have not installed the program for all folders, go to the <code>SlimDLNA</code> folder first and use <code>./build/slimdlna</code> instead.</p>
+      <p>The control panel opens. Leave the window open while you watch, and press <kbd>q</kbd> to stop the server. Your Mac must not go to sleep. This keeps it awake for as long as the server runs:</p>
+      <Command code="caffeinate -i slimdlna ~/Movies" />
+
+      <h2 id="tv">Find it on your TV</h2>
+      <p>Your TV and your Mac must be on the same home network. It does not matter whether they use Wi-Fi or a cable, but a cable on at least one side helps with large files. Guest networks usually keep devices apart, so do not use one.</p>
+      <ol>
+        <li>On the TV, open the list of sources or inputs, or the media player app.</li>
+        <li>Look for <strong>SlimDLNA</strong> next to USB drives and HDMI inputs.</li>
+        <li>Open it, choose a folder, and play a video.</li>
+      </ol>
+      <p>The name of the right app differs between brands. The page <a href="/supported/#where">Supported TVs</a> has a list.</p>
+
+      <h2 id="phone">Control it from your phone</h2>
+      <p>The status view in the terminal shows a web address, such as <code>http://10.0.0.2:58085</code>, and a PIN. Open the address in the browser of your phone. The first time you change something, enter the PIN.</p>
+      <Shot src={web} alt="Web interface with server status and playing videos" width={820} />
+
+      <h2 id="library">Organize your library</h2>
+      <ul>
+        <li><strong>Use folders.</strong> The TV shows them as they are on the disk. <code>Films</code>, <code>Series/Season 1</code> and <code>Family/2026</code> are easy to browse with a remote.</li>
+        <li><strong>Number episodes.</strong> “Episode 2” is listed before “Episode 10”. You do not need leading zeros.</li>
+        <li><strong>Raise the limit for a large library.</strong> By default, SlimDLNA serves the 100 newest videos, so that it starts quickly. <code>-m 2000</code> serves up to 2000.</li>
+        <li><strong>Add videos at any time.</strong> Press <kbd>r</kbd> in the control panel, then open the folder on the TV again.</li>
+      </ul>
+
+      <h2 id="problems">Fix problems</h2>
+      <p>You can change the settings below while the server runs. Afterwards, leave the list on the TV and open it again.</p>
+      <h3>The TV does not list the server</h3>
+      <ul>
+        <li>Check that both are on the same network, and not on a guest network.</li>
+        <li>In System Settings, open Network, then Firewall, and allow incoming connections for <code>slimdlna</code>.</li>
+        <li>Switch off a VPN on your Mac.</li>
+        <li>Some routers block multicast between Wi-Fi and cable. Look for “IGMP snooping” or “AP isolation” in the router settings.</li>
+      </ul>
+      <h3>A video does not play</h3>
+      <p>Press <kbd>t</kbd> until it says “Converting: always”. Every video is then converted to the format that older TVs understand best.</p>
+      <h3>Videos are listed as unsupported, or the list is empty</h3>
+      <p>Press <kbd>s</kbd> for simple mode. SlimDLNA then leaves out the DLNA profiles that some older TVs misread.</p>
+      <h3>Folders look empty</h3>
+      <p>Press <kbd>f</kbd> to show one list instead of folders.</p>
+      <h3>The picture stops and starts again</h3>
+      <p>Look at “Now playing”. If the video is “converted”, your Mac may be too slow for it, especially with 4K. If it is “original”, the Wi-Fi is probably too slow. Try a cable, or move the Mac closer to the router.</p>
+      <h3>I cannot skip in some videos</h3>
+      <p>Some older TVs can only skip in original files. Videos in MP4 with H.264 are sent as they are. The view Videos shows which ones.</p>
+      <h3>Still stuck?</h3>
+      <p>Open the log with <kbd>3</kbd>, press <kbd>v</kbd> until it shows <code>-vvv</code>, and repeat the step on your TV. Then <a href="https://github.com/nikitaycs50/SlimDLNA/issues">open an issue on GitHub</a> with the last lines and the model of your TV.</p>
+
+      <h2 id="options">All options</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>-n NAME</code></td><td>Name shown on the TV. Default: SlimDLNA</td></tr>
+            <tr><td><code>-p PORT</code></td><td>Port for TVs. Default: 8200</td></tr>
+            <tr><td><code>-m COUNT</code></td><td>Serve the newest videos up to this number. Default: 100</td></tr>
+            <tr><td><code>-f</code></td><td>One list with the newest video first, instead of your folders</td></tr>
+            <tr><td><code>--no-thumbnails</code></td><td>No preview pictures</td></tr>
+            <tr><td><code>-t</code></td><td>Convert every video</td></tr>
+            <tr><td><code>-nt</code></td><td>Never convert. For modern TVs and players</td></tr>
+            <tr><td><code>-s</code></td><td>Simple mode, without DLNA profiles</td></tr>
+            <tr><td><code>-w PORT</code></td><td>Port for the web interface. Default: 58085</td></tr>
+            <tr><td><code>--no-web</code></td><td>No web interface</td></tr>
+            <tr><td><code>-v</code> <code>-vv</code> <code>-vvv</code></td><td>More detail in the log</td></tr>
+            <tr><td><code>--plain</code></td><td>A simple log instead of the control panel</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>SlimDLNA is made for your home network. Do not open its ports to the internet.</p>
+    </div>
+  </div>
+  <GetIt />
+</Base>
+
+<style>
+  .prose :global(figure) { margin: 0 0 1.6rem; }
+</style>

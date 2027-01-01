@@ -1,0 +1,100 @@
+---
+import Base from '../layouts/Base.astro';
+import Shot from '../components/Shot.astro';
+import Command from '../components/Command.astro';
+import GetIt from '../components/GetIt.astro';
+import webVideos from '../assets/shots/web-videos.png';
+import webLog from '../assets/shots/web-log.png';
+import phoneStatus from '../assets/shots/phone-status.png';
+import phoneVideos from '../assets/shots/phone-videos.png';
+import phonePin from '../assets/shots/phone-pin.png';
+import tuiStatus from '../assets/shots/tui-status.png';
+import tuiVideos from '../assets/shots/tui-videos.png';
+import cliHelp from '../assets/shots/cli-help.png';
+import cliAbout from '../assets/shots/cli-about.png';
+---
+<Base title="DLNA server features: folders, previews, web panel | SlimDLNA" description="A tour of SlimDLNA 2 with screenshots: the DLNA server and its previews, the command line, the control panel in the terminal, and the web interface.">
+  <div class="wrap page-head">
+    <h1>One small server, three ways to run it</h1>
+    <p class="lead">SlimDLNA is a single program. Start it with one command, watch it in the terminal, or open the web interface on your phone.</p>
+    <nav class="jump" aria-label="On this page">
+      <a href="#server">Server</a> <a href="#command-line">Command line</a> <a href="#terminal">Terminal</a> <a href="#web">Web interface</a>
+    </nav>
+  </div>
+
+  <section class="wrap part" id="server">
+    <h2>The server</h2>
+    <div class="facts">
+      <div><h3>Your folders, unchanged</h3><p>The TV shows the same folders as your disk. “Episode 2” comes before “Episode 10”, and folders without videos are left out. If you prefer, show one list with the newest video first.</p></div>
+      <div><h3>A picture for every video</h3><p>Previews come from the film itself, not from an online database. They are made in the background and kept, so the next start is quick.</p></div>
+      <div><h3>Converts only when needed</h3><p>Most files are sent as they are. The others become H.264 with AC-3 sound, the same combination as HD television, while you watch.</p></div>
+      <div><h3>Skips in both directions</h3><p>In original files you can jump anywhere. In converted videos it works on TVs that can seek by time.</p></div>
+      <div><h3>Finds new videos without a restart</h3><p>Press <kbd>r</kbd> after you have added a film. Whoever is watching is not interrupted.</p></div>
+      <div><h3>Small and quiet</h3><p>Written in C++. When no one is watching or only original files are sent, your Mac has practically nothing to do.</p></div>
+    </div>
+  </section>
+
+  <section class="wall part" id="command-line">
+    <div class="wrap">
+      <h2>The command line</h2>
+      <p>One command starts everything. The options cover what differs between homes and TVs, and the help is made to be read.</p>
+      <Command code={`# Serve your Movies folder\nslimdlna\n# Another folder, with its own name on the TV\nslimdlna -n "Living Room" /Volumes/Disk/Films\n# For a very old or picky TV\nslimdlna -s -t ~/Movies`} />
+      <div class="pair">
+        <Shot src={cliHelp} alt="Output of slimdlna --help: options in groups, with colors and examples" caption="slimdlna --help" width={700} />
+        <Shot src={cliAbout} alt="Output of slimdlna --about: version, website, address and whether ffmpeg was found" caption="slimdlna --about" width={560} />
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap part" id="terminal">
+    <h2>The control panel in the terminal</h2>
+    <p>It opens when you start the server in a terminal window. Everything can be reached with one key, and the last line always shows which.</p>
+    <Shot src={tuiStatus} alt="Status view: server, folder, previews, web address, playing videos with transfer rate, devices and messages" caption="Status shows what is playing, how it is sent, and how fast. The address and PIN of the web interface are here too." />
+    <Shot src={tuiVideos} alt="Videos view: name, length, size, codec and how each video is sent" caption="Videos lists everything your TV can see. The last column tells you what the TV will get." />
+    <p>The third view is the log. Press <kbd>v</kbd> until you see as much as you need: requests, details, or complete messages. That makes it easy to find out what a difficult TV is asking for.</p>
+  </section>
+
+  <section class="wall part" id="web">
+    <div class="wrap">
+      <h2>The web interface</h2>
+      <p>Open <code>http://localhost:58085</code> on your Mac, or the address from the terminal on any phone, tablet or computer at home. It has the same views, buttons and keys.</p>
+      <Shot src={webVideos} alt="Web interface with the list of videos and their preview pictures" caption="Videos with their previews. Type a few letters to find one." />
+      <div class="phones">
+        <Shot src={phoneStatus} alt="Status on a phone" width={300} />
+        <Shot src={phoneVideos} alt="Videos on a phone" width={300} />
+        <Shot src={phonePin} alt="The phone asks for the PIN" width={300} />
+      </div>
+      <p class="caption">On a phone, the controls sit where your thumb is.</p>
+      <h3>Who can change things</h3>
+      <p>Everyone on your home network can look at the status, the videos and the log. To change a setting or stop the server from another device, you need the six-digit PIN from the terminal. It is new after every start. On the Mac itself, no PIN is needed.</p>
+      <p>You can use another port with <code>--web</code>, or switch the web interface off with <code>--no-web</code>.</p>
+      <Shot src={webLog} alt="Web interface with the live log" caption="The log follows along live, in the same colors as in the terminal." />
+    </div>
+  </section>
+
+  <GetIt />
+</Base>
+
+<style>
+  .jump { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 2.2rem; }
+  .jump a { background: rgb(17 21 43 / .6); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .25); text-decoration: none; line-height: 1.3; padding: .6em 1.2em; border-radius: 99px; }
+  .jump a:hover { background: var(--white); color: var(--room); }
+  .wall { background: var(--wall); }
+  .wall :global(.command) { background: var(--room); }
+  .wall code { background: var(--room); }
+  .part { padding-block: clamp(4rem, 8vw, 7rem); }
+  .part h2 { margin-bottom: 1.3rem; }
+  .part h3 { margin: 0 0 .5rem; }
+  .part :global(figure) { margin: 2.8rem 0; }
+  .facts { display: grid; gap: 2.5rem 5rem; margin-top: 3rem; }
+  .facts p { margin: 0; }
+  .pair { display: grid; gap: 0 2.5rem; align-items: start; }
+  .phones { display: flex; gap: 1.6rem; overflow-x: auto; margin-top: 3.5rem; padding: 1px; }
+  .phones :global(figure) { flex: 0 0 min(18rem, 64vw); margin: 0; }
+  .phones :global(img) { border-radius: 2rem; border: 7px solid #07091a; box-shadow: none; }
+  .caption { color: var(--dim); font-size: 1.05rem; margin: 1.1rem 0 3.5rem; }
+  @media (min-width: 56rem) {
+    .facts { grid-template-columns: 1fr 1fr; }
+    .pair { grid-template-columns: 1.15fr 1fr; }
+  }
+</style>

@@ -33,6 +33,7 @@ constexpr size_t MAX_LOG_LINES = 5000;
 constexpr size_t MAX_LOG_LINE_LENGTH = 8192;
 
 struct LogStorage {
+    uint64_t count = 0; // Lines ever written
     std::mutex mutex;
     std::deque<std::string> lines;
     std::string unfinished; // Text after the last line break
@@ -90,6 +91,7 @@ Log::~Log() {
         if (log.unfinished.size() > MAX_LOG_LINE_LENGTH) log.unfinished.resize(MAX_LOG_LINE_LENGTH);
         log.lines.push_back(std::move(log.unfinished));
         log.unfinished.clear();
+        ++log.count;
         if (log.lines.size() > MAX_LOG_LINES) log.lines.pop_front();
     }
     log.unfinished.append(text, start, std::string::npos);
@@ -108,6 +110,18 @@ std::vector<std::string> Log::lines() {
 void Log::clear() {
     std::lock_guard<std::mutex> lock(logStorage().mutex);
     logStorage().lines.clear();
+}
+
+Log::Part Log::linesFrom(uint64_t number, size_t max_lines) {
+    LogStorage& log = logStorage();
+    std::lock_guard<std::mutex> lock(log.mutex);
+    Part part;
+    part.next = log.count;
+    part.first = log.count - log.lines.size();
+    if (number > part.next) number = 0; // From before a restart
+    size_t count = std::min<uint64_t>({part.next - std::max(number, part.first), max_lines});
+    part.lines.assign(log.lines.end() - count, log.lines.end());
+    return part;
 }
 
 std::string expandPath(const std::string& path) {

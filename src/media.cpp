@@ -37,8 +37,9 @@ std::string VideoFile::toDIDL(uint32_t parent_id, const std::string& base_url, c
     };
     if (has_thumbnail) artwork("JPEG_SM", large);
     if (!has_thumbnail || !options.simple_mode) artwork("JPEG_TN", small);
-    oss << "<upnp:icon>" << small << "</upnp:icon>";
     
+    // This must stay the only <res>. DLNA allows the previews as further ones, but
+    // some TVs then open the picture instead of playing the video
     oss << "<res protocolInfo=\"http-get:*:" << delivery.mime_type << ":"
         << (options.simple_mode ? "*" : delivery.features) << "\"";
     
@@ -58,13 +59,6 @@ std::string VideoFile::toDIDL(uint32_t parent_id, const std::string& base_url, c
     // The URL uses the ID, not the name: file names can repeat in different
     // folders, and older TVs fail on long or non-English URLs
     oss << ">" << base_url << "/video/" << id << "." << delivery.extension << "</res>";
-    
-    if (!options.simple_mode) {
-        oss << "<res protocolInfo=\"http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_TN\">" << small << "</res>";
-        if (has_thumbnail) {
-            oss << "<res protocolInfo=\"http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_SM\">" << large << "</res>";
-        }
-    }
     
     oss << "</item>";
     return oss.str();
@@ -139,4 +133,16 @@ size_t MediaLibrary::folderCount() const {
 
 size_t MediaLibrary::size() const {
     return videos_.size();
+}
+
+std::vector<const VideoFile*> MediaLibrary::inDisplayOrder(bool folders) const {
+    std::vector<const VideoFile*> videos;
+    for (const auto& video : videos_) videos.push_back(&video);
+    if (folders) {
+        std::stable_sort(videos.begin(), videos.end(), [](const VideoFile* a, const VideoFile* b) {
+            return a->folder != b->folder ? utils::naturalLess(a->folder, b->folder)
+                                          : utils::naturalLess(a->filename, b->filename);
+        });
+    }
+    return videos;
 }

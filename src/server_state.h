@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -34,7 +35,7 @@ struct Device {
 };
 
 // Everything that can change while the server runs. Shared by the request
-// threads and the terminal interface, so every method is thread-safe.
+// threads and the control panels, so every method is thread-safe.
 class ServerState {
 public:
     ServerState(MediaLibrary library, const DeliveryOptions& options, bool thumbnails);
@@ -45,7 +46,8 @@ public:
     void setLibrary(MediaLibrary library);
     
     DeliveryOptions options() const;
-    void setOptions(const DeliveryOptions& options);
+    // Two control panels can change different options at the same time
+    void changeOptions(const std::function<void(DeliveryOptions&)>& change);
     
     // Do videos have preview pictures?
     bool hasThumbnails() const { return thumbnails_; }

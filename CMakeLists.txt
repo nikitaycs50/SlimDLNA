@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 # The single place where the product version is set
-project(SlimDLNA VERSION 1.2.0 LANGUAGES CXX)
+project(SlimDLNA VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,8 +30,9 @@ pkg_check_modules(MICROHTTPD REQUIRED libmicrohttpd)
 
 find_package(Threads REQUIRED)
 
-# Embed the icons, so the server finds them from any directory
+# Embed the icons and the web interface, so the server finds them from any directory
 include(cmake/EmbedIcons.cmake)
+include(cmake/EmbedWeb.cmake)
 
 # Source files
 set(SOURCES
@@ -51,6 +52,7 @@ set(SOURCES
     src/ffmpeg_process.cpp
     src/server_state.cpp
     src/thumbnails.cpp
+    src/web_server.cpp
 )
 
 # Headers
@@ -70,6 +72,8 @@ set(HEADERS
     src/ffmpeg_process.h
     src/server_state.h
     src/thumbnails.h
+    src/control.h
+    src/web_server.h
 )
 
 # Create executable
@@ -112,11 +116,11 @@ target_compile_options(slimdlna PRIVATE
 # Installation
 install(TARGETS slimdlna DESTINATION bin)
 
-# Tests: run with "ctest -j2" in the build directory
+# Tests: run with "ctest -j3" in the build directory
 enable_testing()
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
-    foreach(TEST_CLASS ServerTest PanelTest)
+    foreach(TEST_CLASS ServerTest PanelTest WebTest)
         add_test(NAME ${TEST_CLASS} COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/integration_test.py
                  $<TARGET_FILE:slimdlna> ${TEST_CLASS})
         set_tests_properties(${TEST_CLASS} PROPERTIES TIMEOUT 120)

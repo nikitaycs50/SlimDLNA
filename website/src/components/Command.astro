@@ -1,0 +1,32 @@
+---
+// Commands for the terminal, with a copy button. One command per line
+interface Props { code: string; label?: string }
+const { code, label = 'Copy' } = Astro.props;
+const lines = code.trim().split('\n');
+---
+<div class="command">
+  <pre tabindex="0"><code>{lines.map((line) => <span class:list={['line', { comment: line.startsWith('#') }]}>{line}{'\n'}</span>)}</code></pre>
+  <button type="button" data-copy={lines.filter((line) => !line.startsWith('#')).join('\n')} hidden>{label}</button>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    if (!navigator.clipboard) continue;
+    const label = button.textContent;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(button.dataset.copy!);
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = label; }, 1800);
+    });
+  }
+</script>
+
+<style>
+  .command { display: flex; align-items: flex-start; gap: .6rem; background: var(--wall); border-radius: 14px; padding: .8rem .8rem .8rem 1.3rem; margin: 0 0 1.4em; }
+  .command pre, .command pre:first-child { flex: 1; min-width: 0; margin: 0; padding: .3rem 0; overflow-x: auto; background: none !important; line-height: 1.65; color: var(--white); }
+  .line:not(.comment)::before { content: '$ '; color: #7f8bc4; user-select: none; }
+  .comment { color: var(--dim); }
+  button { flex: none; font-family: var(--sans); font-size: .95rem; font-weight: 550; line-height: 1; color: var(--white); background: rgb(255 255 255 / .12); border: 0; border-radius: 99px; padding: .7em 1.1em; cursor: pointer; }
+  button:hover { background: var(--white); color: var(--room); }
+</style>

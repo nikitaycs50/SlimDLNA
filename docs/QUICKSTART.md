@@ -28,7 +28,7 @@
 
 6. **On your TV**, open the media player or source list and choose **SlimDLNA**.
 
-The control panel in the terminal shows what is playing. Press `?` for help and `q` to stop the server.
+The control panel in the terminal shows what is playing. Press `?` for help and `q` to stop the server. The same controls are in your browser at <http://localhost:58085>. To use them on your phone, open the address that the panel shows, and enter its PIN.
 
 ## If something does not work
 

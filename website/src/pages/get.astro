@@ -1,0 +1,74 @@
+---
+import Base from '../layouts/Base.astro';
+import Command from '../components/Command.astro';
+import Shot from '../components/Shot.astro';
+import { site } from '../data/site';
+import about from '../assets/shots/cli-about.png';
+---
+<Base crumb="Get SlimDLNA" title="Get SlimDLNA: install the free DLNA server on your Mac" description="Install SlimDLNA on macOS from the source code on GitHub in about five minutes. A Mac app, Homebrew and Linux packages are planned.">
+  <div class="wrap page-head">
+    <h1>Get SlimDLNA</h1>
+    <p class="lead">SlimDLNA {site.version} is free. Today you build it from the source code, which takes four commands. You do not need to know how to program.</p>
+  </div>
+
+  <div class="wrap columns">
+    <div class="prose">
+      <h2>What you need</h2>
+      <ul>
+        <li>A Mac with Apple silicon or Intel processor</li>
+        <li><a href="https://brew.sh/">Homebrew</a>, which installs the tools below. Its website shows the one command you need.</li>
+        <li>A TV or player on the same home network</li>
+      </ul>
+
+      <h2>Install from source</h2>
+      <p>Open the Terminal app and copy these commands, one block at a time.</p>
+      <h3>1. Install the tools</h3>
+      <p>FFmpeg reads and converts your videos. The other three are needed to build SlimDLNA.</p>
+      <Command code="brew install cmake pkg-config ffmpeg libmicrohttpd" />
+      <h3>2. Download the source code</h3>
+      <Command code={`git clone ${site.github}.git\ncd SlimDLNA`} />
+      <h3>3. Build</h3>
+      <Command code="./build.sh" />
+      <h3>4. Start</h3>
+      <p>Put your own folder at the end. If macOS asks whether <code>slimdlna</code> may accept incoming connections, allow it. Otherwise your TV cannot reach it.</p>
+      <Command code="./build/slimdlna ~/Movies" />
+      <p>Now open the media player or source list on your TV and choose <strong>SlimDLNA</strong>. The <a href="/how-to/">how-to</a> explains where to find it, and what to do if something does not work.</p>
+
+      <h2>Use it from any folder</h2>
+      <p>This copies the program to <code>/usr/local/bin</code>, so that <code>slimdlna</code> works everywhere in the terminal.</p>
+      <Command code="sudo make -C build install" />
+      <Shot src={about} alt="Output of slimdlna --about with the version and the message that ffmpeg was found" caption="slimdlna --about shows your version, and whether converting is available." width={620} />
+
+      <h2>Update</h2>
+      <Command code="git pull && ./build.sh" />
+
+      <h2>Remove</h2>
+      <p>Delete the <code>SlimDLNA</code> folder. If you have installed the program or want to delete the previews too:</p>
+      <Command code={`sudo rm /usr/local/bin/slimdlna\nrm -r ~/Library/Caches/SlimDLNA`} />
+    </div>
+
+    <aside>
+      <h2>Other ways to install</h2>
+      <p>These are planned. None of them is available yet, so please do not trust downloads from other websites.</p>
+      <dl>
+        <div><dt>Disk image for Mac</dt><dd>A DMG file to download and open, without building anything</dd></div>
+        <div><dt>Homebrew</dt><dd>Install with one <code>brew install</code> command</dd></div>
+        <div><dt>Linux</dt><dd>A package for <code>apt-get</code> on Debian and Ubuntu</dd></div>
+      </dl>
+      <p><a href={site.github}>Watch the project on GitHub</a> to hear about new versions.</p>
+    </aside>
+  </div>
+</Base>
+
+<style>
+  .columns { display: grid; gap: 3.5rem 5rem; padding-bottom: 7rem; }
+  .columns > * { min-width: 0; }
+  aside { align-self: start; background: var(--wall); border-radius: 20px; padding: 2rem; }
+  aside h2 { font-size: 1.6rem; line-height: 1.15; margin-bottom: 1rem; }
+  aside code { background: var(--room); }
+  dl { margin: 1.6rem 0; display: grid; gap: 1.2rem; }
+  dt { color: var(--white); font-weight: 600; }
+  dd { margin: 0; color: var(--dim); font-size: 1.05rem; line-height: 1.45; }
+  aside p:last-child { margin: 0; }
+  @media (min-width: 62rem) { .columns { grid-template-columns: minmax(0, 1fr) 23rem; } }
+</style>

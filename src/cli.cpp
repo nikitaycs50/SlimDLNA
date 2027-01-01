@@ -57,7 +57,7 @@ void printHelp() {
     
     heading("SERVER");
     printOption(s, "-n, --name", "NAME", "Name shown on the TV", "default: SlimDLNA");
-    printOption(s, "-p, --port", "PORT", "HTTP port", "default: 8200");
+    printOption(s, "-p, --port", "PORT", "Port for TVs", "default: 8200");
     printOption(s, "-m, --max", "COUNT", "Serve the COUNT newest videos", "default: 100");
     
     heading("WHAT THE TV SHOWS");
@@ -69,6 +69,10 @@ void printHelp() {
     printOption(s, "-t, --transcode", "", "Convert every video", "if a TV rejects originals");
     printOption(s, "-nt, --notranscode", "", "Never convert", "for modern devices");
     printOption(s, "-s, --simple", "", "Leave out DLNA profiles", "for very old or picky TVs");
+    
+    heading("WEB INTERFACE");
+    printOption(s, "-w, --web", "PORT", "Port for your browser", "default: 58085");
+    printOption(s, "--no-web", "", "No web interface");
     
     heading("SCREEN");
     printOption(s, "-v, -vv, -vvv", "", "Log requests, details, everything");
@@ -86,7 +90,8 @@ void printHelp() {
     std::cout << "    The control panel shows what is playing, your videos and the log.\n"
               << "    Press " << s.option << "v" << s.reset << " log level, " << s.option << "t" << s.reset << " converting, "
               << s.option << "f" << s.reset << " folders, " << s.option << "r" << s.reset << " rescan, "
-              << s.option << "q" << s.reset << " quit.\n\n";
+              << s.option << "q" << s.reset << " quit.\n"
+              << "    The same controls are in your browser: " << s.value << "http://localhost:58085" << s.reset << "\n\n";
 }
 
 void printAbout() {
@@ -97,7 +102,7 @@ void printAbout() {
     printTitle(s);
     std::cout << "\n";
     row("Version", std::string(APP_VERSION) + " (build " + std::to_string(APP_BUILD_NUMBER) + ", " + APP_BUILD_DATE + ")");
-    row("Website", "https://nikitay.com");
+    row("Website", "https://slimdlna.com");
     row("Source", "https://github.com/nikitaycs50/SlimDLNA");
     row("Address", utils::getLocalIP());
     row("Converting", FFmpegProcess::isAvailable()
@@ -120,7 +125,8 @@ Result parse(int argc, char* argv[], Settings& settings) {
     
     for (int i = 1; i < argc; i++) {
         std::string arg(argv[i]);
-        bool has_value = arg == "-n" || arg == "--name" || arg == "-p" || arg == "--port" || arg == "-m" || arg == "--max";
+        bool has_value = arg == "-n" || arg == "--name" || arg == "-p" || arg == "--port" || arg == "-m" || arg == "--max" ||
+                         arg == "-w" || arg == "--web";
         std::string value;
         uint64_t number = 0;
         if (has_value) {
@@ -142,11 +148,11 @@ Result parse(int argc, char* argv[], Settings& settings) {
             utils::verboseLevel = 3;
         } else if (arg == "-n" || arg == "--name") {
             settings.name = value;
-        } else if (arg == "-p" || arg == "--port") {
+        } else if (arg == "-p" || arg == "--port" || arg == "-w" || arg == "--web") {
             if (!utils::parseUInt(value, number) || number == 0 || number > 65535) {
                 return error("\"" + value + "\" is not a port. Use a number from 1 to 65535");
             }
-            settings.port = static_cast<int>(number);
+            (arg == "-p" || arg == "--port" ? settings.port : settings.web_port) = static_cast<int>(number);
         } else if (arg == "-m" || arg == "--max") {
             if (!utils::parseUInt(value, number) || number == 0) {
                 return error("\"" + value + "\" is not a number of videos");
@@ -162,6 +168,8 @@ Result parse(int argc, char* argv[], Settings& settings) {
             settings.delivery.folders = false;
         } else if (arg == "--no-thumbnails") {
             settings.thumbnails = false;
+        } else if (arg == "--no-web") {
+            settings.web_port = 0;
         } else if (arg == "--plain") {
             settings.interface = false;
         } else if (!arg.empty() && arg[0] != '-') {
@@ -172,6 +180,7 @@ Result parse(int argc, char* argv[], Settings& settings) {
             return error("Unknown option: " + arg);
         }
     }
+    if (settings.port == settings.web_port) return error("TVs and the web interface need different ports");
     return Result::Run;
 }
 

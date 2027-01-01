@@ -1,0 +1,24 @@
+---
+import Base from '../../layouts/Base.astro';
+import Articles from '../../components/Articles.astro';
+import GetIt from '../../components/GetIt.astro';
+import { getCollection } from 'astro:content';
+import { site } from '../../data/site';
+
+const articles = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
+const list = { '@type': 'ItemList', itemListElement: articles.map((article, i) => (
+  { '@type': 'ListItem', position: i + 1, name: article.data.title, url: `${site.url}/articles/${article.id}/` })) };
+---
+<Base kind="CollectionPage" data={[list]} title="Articles: own your movies and stream them at home | SlimDLNA" description="Practical guides about owning films instead of renting them, building a movie library, and streaming it to your TV with DLNA, Plex or Jellyfin.">
+  <div class="wrap page-head">
+    <h1>Own your films. Watch them anywhere at home.</h1>
+    <p class="lead">Guides about building a library that no store can take back, and getting it onto your TV.</p>
+  </div>
+  <div class="wrap list"><Articles level="h2" /></div>
+  <GetIt />
+</Base>
+
+<style>
+  .list { padding-bottom: 7rem; }
+  .list :global(.articles) { margin-top: 0; }
+</style>

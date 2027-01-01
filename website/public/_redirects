@@ -1,0 +1,8 @@
+/download/ /get/ 301
+/download /get/ 301
+/install/ /get/ 301
+/install /get/ 301
+/docs/ /how-to/ 301
+/docs /how-to/ 301
+/blog/ /articles/ 301
+/blog /articles/ 301

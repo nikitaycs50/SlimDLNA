@@ -1,0 +1,29 @@
+{
+  "name": "slimdlna-website",
+  "description": "Source of https://slimdlna.com/",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "node scripts/check-site.mjs"
+  },
+  "dependencies": {
+    "@astrojs/rss": "^4.0.20",
+    "@astrojs/sitemap": "^3.7.8",
+    "@fontsource-variable/funnel-display": "^6.0.1",
+    "@fontsource-variable/funnel-sans": "^6.0.1",
+    "@fontsource/funnel-display": "^5.3.1",
+    "astro": "^7.5.8",
+    "satori": "^0.67.2",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3"
+  }
+}

@@ -145,10 +145,7 @@ private:
 
 } // namespace
 
-Tui::Tui(ServerState& state, Thumbnails* thumbnails, const Info& info)
-    : state_(state), thumbnails_(thumbnails), info_(info), started_(time(nullptr)) {
-    info_.name = clean(info_.name);
-}
+Tui::Tui(const Control& control) : control_(control), name_(clean(control.name)) {}
 
 bool Tui::isPossible() {
     const char* terminal = getenv("TERM");
@@ -213,7 +210,7 @@ void Tui::scroll(long lines) {
 void Tui::handleKey(const std::string& key, std::atomic<bool>& running) {
     bool confirmed = confirm_quit_;
     confirm_quit_ = false;
-    DeliveryOptions options = state_.options();
+    DeliveryOptions options;
     
     if (key == "1") view_ = View::Status;
     else if (key == "2") view_ = View::Videos;
@@ -232,31 +229,34 @@ void Tui::handleKey(const std::string& key, std::atomic<bool>& running) {
         static const char* const names[] = {"important messages only", "requests", "details", "everything, including full messages"};
         showMessage(std::string("Log level: ") + names[utils::verboseLevel]);
     } else if (key == "t") {
-        if (!info_.can_convert) {
+        if (!control_.can_convert) {
             showMessage("Converting needs ffmpeg: brew install ffmpeg");
             return;
         }
-        options.transcode = options.transcode == TranscodeMode::Auto ? TranscodeMode::Always :
-                            options.transcode == TranscodeMode::Always ? TranscodeMode::Never : TranscodeMode::Auto;
-        state_.setOptions(options);
-        info_.on_change();
+        control_.changeOptions([&options](DeliveryOptions& current) {
+            current.transcode = current.transcode == TranscodeMode::Auto ? TranscodeMode::Always :
+                                current.transcode == TranscodeMode::Always ? TranscodeMode::Never : TranscodeMode::Auto;
+            options = current;
+        });
         showMessage(std::string("Converting: ") + transcodeText(options.transcode) + ". Open the list on the TV again");
     } else if (key == "s") {
-        options.simple_mode = !options.simple_mode;
-        state_.setOptions(options);
-        info_.on_change();
+        control_.changeOptions([&options](DeliveryOptions& current) {
+            current.simple_mode = !current.simple_mode;
+            options = current;
+        });
         showMessage(std::string("Simple mode ") + (options.simple_mode ? "on" : "off") + ". Open the list on the TV again");
     } else if (key == "f") {
-        options.folders = !options.folders;
-        state_.setOptions(options);
-        info_.on_change();
+        control_.changeOptions([&options](DeliveryOptions& current) {
+            current.folders = !current.folders;
+            options = current;
+        });
         showMessage(std::string(options.folders ? "Showing your folders" : "Showing one list, newest first") +
                     ". Open the list on the TV again");
     } else if (key == "r") {
-        if (info_.is_scanning()) {
+        if (control_.is_scanning()) {
             showMessage("Already scanning");
         } else {
-            info_.rescan();
+            control_.rescan();
             showMessage("Looking for new videos...");
         }
     } else if (key == "w" && view_ == View::Log) {
@@ -266,7 +266,7 @@ void Tui::handleKey(const std::string& key, std::atomic<bool>& running) {
         utils::Log::clear();
         log_scroll_ = log_length_ = 0;
     } else if (key == "q" || key == "Q") {
-        size_t watching = state_.streams().size();
+        size_t watching = control_.state.streams().size();
         if (watching > 0 && !confirmed) {
             confirm_quit_ = true;
             showMessage(std::to_string(watching) + (watching == 1 ? " video is" : " videos are") +
@@ -287,9 +287,9 @@ std::string Tui::draw(int width, int height) {
         return out.str();
     }
     
-    std::string title = " ▶ SlimDLNA " APP_VERSION "  " + info_.name;
-    std::string address = info_.address + "  up " + utils::formatTime(time(nullptr) - started_) + " ";
-    if (displayWidth(title) + displayWidth(address) + 1 > width) address = info_.address + " ";
+    std::string title = " ▶ SlimDLNA " APP_VERSION "  " + name_;
+    std::string address = control_.address + "  up " + utils::formatTime(time(nullptr) - control_.started) + " ";
+    if (displayWidth(title) + displayWidth(address) + 1 > width) address = control_.address + " ";
     if (displayWidth(title) + displayWidth(address) + 1 > width) title = " ▶ SlimDLNA";
     if (displayWidth(title) + displayWidth(address) + 1 > width) address = "";
     int left = width - displayWidth(address);
@@ -316,7 +316,7 @@ std::string Tui::draw(int width, int height) {
     if (now() < message_until_) {
         footer = std::string(" ") + WARN + message_;
     } else {
-        DeliveryOptions options = state_.options();
+        DeliveryOptions options = control_.state.options();
         auto item = [&footer](const char* key, const std::string& text) {
             footer += std::string(" ") + ACCENT + BOLD + key + RESET + " " + text + " ";
         };
@@ -325,7 +325,7 @@ std::string Tui::draw(int width, int height) {
         item("t", std::string("convert ") + transcodeText(options.transcode));
         item("f", options.folders ? "folders" : "one list");
         item("s", options.simple_mode ? "simple on" : "simple off");
-        item("r", info_.is_scanning() ? "scanning..." : "rescan");
+        item("r", control_.is_scanning() ? "scanning..." : "rescan");
         item("q", "quit");
     }
     out << fit(footer, width) << RESET << "\033[J\033[?2026l";
@@ -334,18 +334,18 @@ std::string Tui::draw(int width, int height) {
 
 std::vector<std::string> Tui::drawStatus(int width, int height) {
     std::vector<std::string> lines;
-    auto library = state_.library();
-    DeliveryOptions options = state_.options();
+    auto library = control_.state.library();
+    DeliveryOptions options = control_.state.options();
     auto row = [&lines](const char* label, const std::string& text) {
         lines.push_back(std::string("  ") + DIM + fit(label, 13) + RESET + text);
     };
     
-    row("Server", std::string(GOOD) + "● running" + RESET + (info_.is_scanning() ? std::string(WARN) + "  scanning for videos..." : ""));
-    row("Folder", clean(info_.path));
+    row("Server", std::string(GOOD) + "● running" + RESET + (control_.is_scanning() ? std::string(WARN) + "  scanning for videos..." : ""));
+    row("Folder", clean(control_.path));
     row("Videos", std::to_string(library->size()) +
         (library->folderCount() > 0 ? " in " + std::to_string(library->folderCount() + 1) + " folders" : ""));
-    if (thumbnails_) {
-        auto progress = thumbnails_->progress();
+    if (control_.thumbnails) {
+        auto progress = control_.thumbnails->progress();
         bool done = progress.ready + progress.failed >= progress.total;
         row("Previews", done ? std::to_string(progress.ready) + " ready" +
                                    (progress.failed > 0 ? ", " + std::to_string(progress.failed) + " not possible" : "")
@@ -354,12 +354,14 @@ std::vector<std::string> Tui::drawStatus(int width, int height) {
     } else {
         row("Previews", "off");
     }
+    row("Web", control_.web_address.empty() ? "off" :
+        control_.web_address + DIM + "   PIN for other devices: " + RESET + control_.pin);
     row("Converting", options.transcode == TranscodeMode::Auto ? "automatic, only what older TVs cannot play" :
                       options.transcode == TranscodeMode::Always ? "every video" : "never");
     lines.push_back("");
     
     lines.push_back(std::string("  ") + BOLD + ACCENT + "Now playing");
-    auto streams = state_.streams();
+    auto streams = control_.state.streams();
     std::map<uint64_t, Rate> rates;
     double current = now();
     for (const auto& stream : streams) {
@@ -381,11 +383,11 @@ std::vector<std::string> Tui::drawStatus(int width, int height) {
                         " " + DIM + fit(stream->client, 15) + RESET + details);
     }
     rates_ = rates;
-    if (streams.empty()) lines.push_back(std::string("    ") + DIM + "Nothing. Choose \"" + info_.name + "\" on your TV");
+    if (streams.empty()) lines.push_back(std::string("    ") + DIM + "Nothing. Choose \"" + name_ + "\" on your TV");
     lines.push_back("");
     
     lines.push_back(std::string("  ") + BOLD + ACCENT + "Devices");
-    auto devices = state_.devices();
+    auto devices = control_.state.devices();
     for (size_t i = 0; i < devices.size() && i < 5; ++i) {
         lines.push_back("    " + fit(devices[i].ip, 17) + fit(clean(devices[i].name), width - 35) + " " + DIM +
                         right(agoText(devices[i].last_seen), 11));
@@ -406,17 +408,10 @@ std::vector<std::string> Tui::drawStatus(int width, int height) {
 
 std::vector<std::string> Tui::drawVideos(int width, int height) {
     std::vector<std::string> lines;
-    auto library = state_.library();
-    DeliveryOptions options = state_.options();
+    auto library = control_.state.library();
+    DeliveryOptions options = control_.state.options();
     
-    // Same order as on the TV: with folders, the content of each folder together
-    std::vector<const VideoFile*> videos;
-    for (const auto& video : library->getVideos()) videos.push_back(&video);
-    if (options.folders) {
-        std::stable_sort(videos.begin(), videos.end(), [](const VideoFile* a, const VideoFile* b) {
-            return a->folder != b->folder ? utils::naturalLess(a->folder, b->folder) : utils::naturalLess(a->filename, b->filename);
-        });
-    }
+    std::vector<const VideoFile*> videos = library->inDisplayOrder(options.folders);
     
     const int details = 47;
     lines.push_back(std::string("  ") + DIM + fit("Name", width - details - 2) + right("Length", 9) + right("Size", 11) +
@@ -427,8 +422,8 @@ std::vector<std::string> Tui::drawVideos(int width, int height) {
         const VideoFile& video = *videos[i];
         Delivery delivery = delivery::plan(video, options);
         const char* mark = " ";
-        if (thumbnails_) {
-            auto status = thumbnails_->status(video);
+        if (control_.thumbnails) {
+            auto status = control_.thumbnails->status(video);
             mark = status == Thumbnails::Status::Ready ? "\033[92m▣" : status == Thumbnails::Status::Failed ? "\033[91m×" : "\033[90m·";
         }
         std::string name = std::string(mark) + " " + RESET +
@@ -441,7 +436,7 @@ std::vector<std::string> Tui::drawVideos(int width, int height) {
     lines.resize(height - 1);
     lines.push_back(std::string("  ") + DIM + (videos.empty() ? "No videos" :
         std::to_string(videos_scroll_ + 1) + "-" + std::to_string(std::min(videos.size(), videos_scroll_ + visible)) + " of " +
-        std::to_string(videos.size()) + "   ↑ ↓ scroll" + (thumbnails_ ? "   ▣ preview ready" : "")));
+        std::to_string(videos.size()) + "   ↑ ↓ scroll" + (control_.thumbnails ? "   ▣ preview ready" : "")));
     return lines;
 }
 
@@ -492,5 +487,7 @@ std::vector<std::string> Tui::drawHelp() const {
     key("v  V", "More detail, less detail");
     key("w", "Wrap or cut long lines");
     key("c", "Clear");
+    lines.push_back("");
+    lines.push_back(std::string("  ") + DIM + "© 2025-2027 NikitaY.com, SlimDLNA.com");
     return lines;
 }

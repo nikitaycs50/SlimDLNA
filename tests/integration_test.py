@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Integration tests for SlimDLNA. They act like a TV: discover, browse, play.
 
-Usage: integration_test.py path/to/slimdlna [ServerTest | PanelTest | ServerTest.test_browse ...]
+Usage: integration_test.py path/to/slimdlna [ServerTest | PanelTest | WebTest | ServerTest.test_browse ...]
 Needs ffmpeg and ffprobe. Sample videos are generated, nothing is downloaded.
 """
 import http.client
@@ -76,8 +76,9 @@ class Server:
         if "-n" not in options:
             options += ("-n", f"Test {os.getpid()} {Server.count}")
         self.port = port or free_port()
+        self.web_port = free_port()
         self.log = tempfile.TemporaryFile("w+")
-        self.process = subprocess.Popen([BINARY, "-vv", "-p", str(self.port), *options, media], stdout=self.log,
+        self.process = subprocess.Popen([BINARY, "-vv", "-p", str(self.port), "--web", str(self.web_port), *options, media], stdout=self.log,
                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd="/", env=environment())
         for _ in range(100):
             try:
@@ -91,12 +92,38 @@ class Server:
         self.log.seek(0)
         return self.log.read()
 
+    def wait_for_output(self, pattern):
+        """The server accepts requests from TVs before it has printed everything."""
+        for _ in range(100):
+            if match := re.search(pattern, self.output()):
+                return match
+            time.sleep(0.1)
+        raise AssertionError(f"{pattern!r} not printed:\n" + self.output())
+
     def request(self, method, url, body=None, headers=None, limit=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
         try:
             c.request(method, url, body, headers or {})
             r = c.getresponse()
             return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read(limit)
+        finally:
+            c.close()
+
+    def web(self, method, url, body=None, cookie=None, host=None, header=True, source=None):
+        """A request to the web interface. Returns the status, headers and decoded answer."""
+        address = ("127.0.0.1", self.web_port)
+        c = http.client.HTTPConnection(*address, timeout=15, source_address=(source, 0) if source else None)
+        headers = {"Host": host or f"127.0.0.1:{self.web_port}"}
+        if header:
+            headers["X-SlimDLNA"] = "1"
+        if cookie:
+            headers["Cookie"] = cookie
+        try:
+            c.request(method, url, body, headers)
+            r = c.getresponse()
+            data = r.read()
+            headers = {k.lower(): v for k, v in r.getheaders()}
+            return r.status, headers, json.loads(data) if headers["content-type"] == "application/json" else data
         finally:
             c.close()
 
@@ -147,11 +174,12 @@ class Panel:
             shutil.copytree(media, copy, ignore=shutil.ignore_patterns("loop"))
         self.server = Server.__new__(Server)
         self.server.port = free_port()
+        self.server.web_port = free_port()
         self.terminal, child = pty.openpty()
         self.resize(30, 120)
         Server.count += 1
         self.process = subprocess.Popen(
-            [BINARY, "-p", str(self.server.port), "-n", f"Test {os.getpid()} {Server.count}", copy], stdin=child,
+            [BINARY, "-p", str(self.server.port), "--web", str(self.server.web_port), "-n", f"Test {os.getpid()} {Server.count}", copy], stdin=child,
             stdout=child, stderr=child, env=environment(), start_new_session=True,
             preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
         os.close(child)
@@ -215,7 +243,9 @@ def parse_listing(data):
                                       "children": int(folder.getAttribute("childCount")),
                                       "title": folder.getElementsByTagName("dc:title")[0].firstChild.data})
         for item in didl.getElementsByTagName("item"):
-            res = item.getElementsByTagName("res")[0]
+            # A second <res> with a picture makes some TVs open that instead of the video
+            (res,) = item.getElementsByTagName("res")
+            assert res.getAttribute("protocolInfo").startswith("http-get:*:video/"), res.toxml()
             result["items"].append({
                 "id": item.getAttribute("id"),
                 "parent": item.getAttribute("parentID"),
@@ -572,7 +602,7 @@ class ServerTest(MediaTest):
         self.assertEqual(second.stop(), 0)
 
     def test_command_line(self):
-        for arguments in (["--path", "/tmp"], ["-n"], ["-p", "0"], ["-p", "x"], ["-m", "0"], ["a", "b"]):
+        for arguments in (["--path", "/tmp"], ["-n"], ["-p", "0"], ["-p", "x"], ["-m", "0"], ["a", "b"], ["--web", "8200"], ["-w", "99999"]):
             self.assertEqual(subprocess.run([BINARY, *arguments], capture_output=True, timeout=10).returncode, 1, arguments)
         for argument in ("--help", "-h", "-a", "--version"):
             result = subprocess.run([BINARY, argument], capture_output=True, timeout=10)
@@ -595,9 +625,16 @@ class PanelTest(MediaTest):
         self.assertEqual(len(browse()["folders"]), 2)
         panel.wait("127.0.0.1")  # In the list of devices
         update = panel.server.soap("GetSystemUpdateID")[1]
+        pin = re.search(r"Web .*:%d   PIN for other devices: (\d{6})" % panel.server.web_port, "\n".join(panel.screen)).group(1)
+        self.assertNotIn(pin, json.dumps(panel.server.web("GET", "/api/log")[2]))
         panel.press("f", "Showing one list")
         self.assertEqual(browse()["folders"], [])
         self.assertNotEqual(panel.server.soap("GetSystemUpdateID")[1], update)
+        # The web interface controls the same settings
+        self.assertEqual(panel.server.web("GET", "/api/status")[2]["folders"], False)
+        panel.server.web("POST", "/api/level", "3")
+        panel.wait("log -vvv")
+        panel.server.web("POST", "/api/level", "0")
         panel.press("s", "Simple mode on")
         self.assertTrue(browse()["items"][0]["protocol"].endswith(":*"))
         panel.press("s", "Simple mode off")
@@ -653,6 +690,159 @@ class PanelTest(MediaTest):
                 panel.wait("▶ SlimDLNA", rows)
         os.kill(panel.process.pid, signal.SIGINT)
         self.assertEqual(panel.process.wait(10), 0)
+
+
+class WebTest(MediaTest):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with open(os.path.join(cls.media, "direct.mp4"), "ab") as f:
+            f.truncate(50_000_000)  # Too large to disappear in network buffers in test_streams
+        cls.server = Server(cls.media, "-n", f"Web \"{os.getpid()}\" <b>")
+        cls.addClassCleanup(cls.server.stop)
+        cls.pin = cls.server.wait_for_output(r"PIN for changes from other devices: (\d{6})\n").group(1)
+        # Both ends of a connection have different addresses here, like for another device
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(("192.0.2.1", 9))  # Sends nothing, only selects the network
+                cls.other = s.getsockname()[0]
+                cls.server.web("GET", "/api/status", source=cls.other)
+            except OSError:
+                cls.other = None
+
+    def status(self, **options):
+        return self.server.web("GET", "/api/status", **options)[2]
+
+    def test_page(self):
+        for url, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/app.css", "text/css"), ("/icon-120.png", "image/png")):
+            status, headers, data = self.server.web("GET", url)
+            self.assertEqual(status, 200)
+            self.assertTrue(headers["content-type"].startswith(kind))
+            self.assertIn("default-src 'none'", headers["content-security-policy"])
+        self.assertEqual(self.server.web("GET", "/../src/main.cpp")[0], 404)
+        self.assertEqual(self.server.web("PUT", "/api/status")[0], 405)
+
+    def test_status_and_videos(self):
+        status = self.status()
+        self.assertEqual(status["name"], f"Web \"{os.getpid()}\" <b>")
+        self.assertEqual((status["videos"], status["mayChange"]), (len(SAMPLES), True))
+        videos = self.server.web("GET", "/api/videos")[2]
+        self.assertEqual(sorted(v["name"] for v in videos), sorted(name.split("/")[-1] for name in SAMPLES))
+        gets = {v["name"]: v["gets"] for v in videos if not v["folder"]}
+        self.assertEqual((gets["dvd.mpg"], gets[ODD_NAME], gets["xvid.avi"]), ("original", "repackaged", "converted"))
+        for _ in range(100):
+            videos = self.server.web("GET", "/api/videos")[2]
+            if all(v["preview"] == "ready" for v in videos):
+                break
+            time.sleep(0.1)
+        status, headers, data = self.server.web("GET", f"/thumb/{videos[0]['id']}")
+        self.assertEqual((status, headers["content-type"], data[:2]), (200, "image/jpeg", b"\xff\xd8"))
+        self.assertEqual(self.server.web("GET", "/thumb/5")[0], 404)
+
+    def test_streams(self):
+        url = self.server.browse()[1]["items"]
+        url = next(i["url"] for i in url if i["title"] == "direct.mp4")
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            s.connect(("127.0.0.1", self.server.port))
+            s.sendall(f"GET {url} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            s.recv(1000)
+            stream = self.status()["streams"][0]
+            self.assertEqual((stream["title"], stream["mode"]), ("direct.mp4", "original"))
+            self.assertGreater(stream["size"], 0)
+
+    def test_changes(self):
+        update = self.status()["update"]
+        for url, value, key, expected in (("convert", "always", "convert", "always"), ("simple", "on", "simple", True),
+                                          ("folders", "off", "folders", False), ("level", "3", "level", 3)):
+            self.assertEqual(self.server.web("POST", f"/api/{url}", value)[0], 200)
+            self.assertEqual(self.status()[key], expected)
+        self.assertGreater(self.status()["update"], update)
+        listing = self.server.browse()[1]
+        self.assertEqual(listing["folders"], [])
+        self.assertTrue(all(i["url"].endswith(".ts") and i["protocol"].endswith(":*") for i in listing["items"]))
+        for url, value in (("convert", "auto"), ("simple", "off"), ("folders", "on"), ("level", "2")):
+            self.server.web("POST", f"/api/{url}", value)
+        for url, value in (("convert", "x"), ("level", "4"), ("level", ""), ("simple", "1"), ("nothing", "")):
+            self.assertEqual(self.server.web("POST", f"/api/{url}", value)[0], 404)
+        self.assertEqual(self.server.web("POST", "/api/rescan")[0], 200)
+        for _ in range(50):
+            if not self.status()["scanning"]:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.status()["videos"], len(SAMPLES))
+
+    def test_log(self):
+        # Only requests, so that the announcements of the server do not get in between
+        self.server.web("POST", "/api/level", "1")
+        self.addCleanup(self.server.web, "POST", "/api/level", "2")
+        log = self.server.web("GET", "/api/log")[2]
+        self.assertEqual(log["next"] - log["first"], len(log["lines"]))
+        self.assertNotIn(self.pin, json.dumps(log))  # Everybody in the network can read the log
+        self.assertEqual(self.server.web("GET", f"/api/log?from={log['next']}")[2]["lines"], [])
+        self.server.request("GET", "/for-the-log")
+        new = self.server.web("GET", f"/api/log?from={log['next']}")[2]
+        self.assertIn("/for-the-log", "".join(new["lines"]))
+        self.assertEqual(new["next"], log["next"] + len(new["lines"]))
+        self.server.web("POST", "/api/log/clear")
+        cleared = self.server.web("GET", "/api/log")[2]
+        self.assertEqual((cleared["first"], cleared["lines"]), (new["next"], []))
+
+    def test_other_websites(self):
+        # Requests that any website could make the browser of the user send
+        self.assertEqual(self.server.web("POST", "/api/quit", header=False)[0], 403)
+        for host in ("evil.example", "evil.example:58085", "localhost.evil.example", "x.local.evil.example", "1.2.3.4.evil.example"):
+            self.assertEqual(self.server.web("GET", "/api/log", host=host)[0], 403)
+        for host in ("localhost:1", "Mac.local", "192.168.1.2:58085"):
+            self.assertEqual(self.server.web("GET", "/api/status", host=host)[0], 200)
+        # No permission for requests across websites
+        self.assertEqual([h for h in self.server.web("OPTIONS", "/api/quit")[1] if h.startswith("access-control")], [])
+
+    def test_pin(self):
+        if not self.other:
+            self.skipTest("needs a network connection")
+        other = {"source": self.other}
+        self.assertFalse(self.status(**other)["mayChange"])
+        for url in ("level", "convert", "simple", "folders", "rescan", "log/clear", "quit"):
+            self.assertEqual(self.server.web("POST", f"/api/{url}", "on", **other)[0], 401)
+        self.assertFalse(self.status(cookie="slimdlna=", **other)["mayChange"])
+
+        status, headers, _ = self.server.web("POST", "/api/login", self.pin, **other)
+        self.assertEqual(status, 200)
+        self.assertIn("HttpOnly; SameSite=Strict", headers["set-cookie"])
+        cookie = headers["set-cookie"].split(";")[0]
+        self.assertTrue(self.status(cookie=cookie, **other)["mayChange"])
+        self.assertEqual(self.server.web("POST", "/api/level", "2", cookie=cookie, **other)[0], 200)
+
+        wrong = "000000" if self.pin != "000000" else "111111"
+        for attempt in (wrong, "", self.pin + "0", self.pin[:5], wrong):
+            self.assertEqual(self.server.web("POST", "/api/login", attempt, **other)[0], 403)
+        # Now locked, even for the correct PIN. Devices that are logged in keep working
+        self.assertEqual(self.server.web("POST", "/api/login", self.pin, **other)[0], 429)
+        self.assertTrue(self.status(cookie=cookie, **other)["mayChange"])
+
+    def test_port_in_use_and_quit(self):
+        with socket.socket() as s:
+            s.bind(("0.0.0.0", 0))
+            s.listen()
+            server = Server(self.media, "--web", str(s.getsockname()[1]))
+            self.addCleanup(server.kill)
+            self.assertEqual(server.request("GET", "/description.xml")[0], 200)  # Works for TVs
+            server.wait_for_output("No web interface")
+            self.assertEqual(server.stop(), 0)
+        server = Server(self.media, "--no-web")
+        self.addCleanup(server.kill)
+        self.assertRaises(OSError, server.web, "GET", "/")
+        self.assertEqual(server.stop(), 0)
+        server = Server(self.media)
+        self.addCleanup(server.kill)
+        for _ in range(50):
+            try:
+                self.assertEqual(server.web("POST", "/api/quit")[0], 200)
+                break
+            except ConnectionRefusedError:
+                time.sleep(0.1)
+        self.assertEqual(server.process.wait(10), 0)
 
 
 if __name__ == "__main__":

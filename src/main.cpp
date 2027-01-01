@@ -8,10 +8,12 @@
 #include "tui.h"
 #include "utils.h"
 #include "version.h"
+#include "web_server.h"
 #include <atomic>
 #include <csignal>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <unistd.h>
 
@@ -92,8 +94,10 @@ int main(int argc, char* argv[]) {
     
     // Rescan in the background, so that TVs can keep playing
     std::thread scan_thread;
+    std::mutex scan_mutex; // Both control panels can start a rescan
     std::atomic<bool> scanning(false);
     auto rescan = [&] {
+        std::lock_guard<std::mutex> lock(scan_mutex);
         if (scanning.exchange(true)) return;
         if (scan_thread.joinable()) scan_thread.join();
         scan_thread = std::thread([&] {
@@ -108,17 +112,38 @@ int main(int argc, char* argv[]) {
         });
     };
     
+    Control control = {state, thumbnails.get(), settings.name, address, path, "", "", can_convert, time(nullptr), rescan,
+                       [&] { return scanning.load(); }, [&] { server.notifyUpdate(); }, [] { g_running = false; }};
+    
+    // Control panel in the browser. TVs do not need it, so the server also runs without
+    std::unique_ptr<WebServer> web;
+    if (settings.web_port > 0) {
+        control.web_address = "http://" + local_ip + ":" + std::to_string(settings.web_port);
+        control.pin = WebServer::createPin();
+        web.reset(new WebServer(settings.web_port, control));
+        if (web->start()) {
+            logLine(utils::colors::GREEN, "✓ Web interface at " + control.web_address);
+        } else {
+            logLine(utils::colors::YELLOW, "⚠ No web interface: port " + std::to_string(settings.web_port) +
+                                           " is in use. Choose another one with --web");
+            web.reset();
+            control.web_address.clear();
+        }
+    }
+    
+    // Control panel in the terminal
     if (settings.interface && Tui::isPossible()) {
-        Tui::Info info = {settings.name, address, path, can_convert, rescan, [&] { return scanning.load(); },
-                          [&] { server.notifyUpdate(); }};
-        Tui(state, thumbnails.get(), info).run(g_running);
+        Tui(control).run(g_running);
         g_running = false;
     } else {
+        // Not through the log, which everybody in the network can read in the web interface
+        if (web) std::cout << "  PIN for changes from other devices: " << control.pin << std::endl;
         logLine(utils::colors::GREY, "  Press Ctrl+C to stop.");
-        while (g_running) sleep(1);
+        while (g_running) usleep(250000);
     }
     
     utils::Log() << std::endl << utils::colors::YELLOW << "Stopping..." << utils::colors::RESET << std::endl;
+    if (web) web->stop(); // First, because it can start a rescan
     if (scan_thread.joinable()) scan_thread.join();
     ssdp.stop();
     if (thumbnails) thumbnails->stop();

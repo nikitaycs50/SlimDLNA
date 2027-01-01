@@ -9,6 +9,7 @@ struct Settings {
     std::string path = "~/Movies/";
     std::string name = "SlimDLNA";
     int port = 8200;
+    int web_port = 58085; // 0: no web interface
     size_t max_videos = 100;
     bool thumbnails = true;
     bool interface = true;

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0
+
+The version for 2027: control SlimDLNA from any browser at home.
+
+### New
+
+- **Web interface** on port 58085 with the same views, buttons and keys as the control panel in the terminal: status, videos with previews, live log and all settings. It fits on a phone. `-w`/`--web` chooses another port, `--no-web` switches it off. If the port is in use, the server runs without it.
+- **PIN for other devices**: everybody at home can look, but changes from another device need the six-digit PIN that the terminal shows. It is new after every start, and locked for a minute after five wrong attempts. The computer that runs the server needs no PIN. Other websites cannot read from the web interface or control it.
+- **Website**: [SlimDLNA.com](https://slimdlna.com/) with a tour, a how-to, supported TVs and articles. Its source is in `website/`.
+- **License**: SlimDLNA is now open source under the MIT license.
+
+### Fixed
+
+- Some TVs opened the preview picture instead of playing the video. Previews were also listed as playable files, and these TVs chose them. (In 1.2.0, simple mode with `s` or `-s` avoids it.)
+
 ## 1.2.0
 
 This release is about older TVs: finding the server, listing the videos and playing them. It also adds folders, previews and a control panel.

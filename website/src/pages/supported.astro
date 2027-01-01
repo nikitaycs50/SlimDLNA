@@ -1,0 +1,72 @@
+---
+import Base from '../layouts/Base.astro';
+import GetIt from '../components/GetIt.astro';
+---
+<Base title="Supported DLNA TVs, players and video formats | SlimDLNA" description="Which TVs, consoles and apps work with SlimDLNA, where to find the DLNA media player on LG, Samsung, Sony, Panasonic and Philips, and all video formats.">
+  <div class="wrap page-head">
+    <h1>Supported TVs and formats</h1>
+    <p class="lead">SlimDLNA speaks DLNA and UPnP, which most network TVs made since about 2009 understand. If your TV can play from a “media server”, it is worth a try.</p>
+  </div>
+
+  <div class="wrap prose">
+    <h2>What has been tested</h2>
+    <p>We would rather be exact than promise too much. SlimDLNA is developed with an older LG TV, and every version is checked by automatic tests that discover, browse and play like a TV does. It follows the DLNA standard, so other brands should work, but we have not tried them all.</p>
+    <p>Does it work on yours? <a href="https://github.com/nikitaycs50/SlimDLNA/issues">Tell us the model on GitHub</a>, and it will help the next person.</p>
+
+    <h2 id="where">Where to find the server on your TV</h2>
+    <p>Names changed over the years and can differ on your model. If you cannot find any of these, search the manual of your TV for “DLNA” or “media server”.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Brand</th><th>Look for</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">LG</th><td>SmartShare on older models, Media Player or the list of inputs on newer ones</td></tr>
+          <tr><th scope="row">Samsung</th><td>AllShare or AllShare Play on older models, the Source list on newer ones</td></tr>
+          <tr><th scope="row">Sony</th><td>Media Server in the home menu on older Bravia models, the Media Player or Video app on Android and Google TV</td></tr>
+          <tr><th scope="row">Panasonic</th><td>Media Server or Media Player in the list of Viera apps</td></tr>
+          <tr><th scope="row">Philips</th><td>Browse PC or Media Server in the home menu, or the list of sources</td></tr>
+          <tr><th scope="row">PlayStation 3</th><td>Video in the main menu, then the name of the server</td></tr>
+          <tr><th scope="row">Any TV with an app store</th><td>VLC or Kodi, which both have a list of UPnP servers on the local network</td></tr>
+          <tr><th scope="row">Phones and tablets</th><td>VLC, or BubbleUPnP on Android</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Video formats</h2>
+    <p>SlimDLNA looks for these files: MP4, M4V, MKV, AVI, MOV, WMV, FLV, WebM, MPG and MPEG. Inside, it understands every codec that FFmpeg can read. For each video, it chooses the gentlest way that an older TV can play:</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Your video</th><th>What the TV gets</th><th>Work for your Mac</th><th>Skipping</th></tr></thead>
+        <tbody>
+          <tr><td>MP4 with H.264 (8-bit, up to 1080p) and AAC stereo, AC-3 or MP3 sound</td><td class="good">Original file</td><td>None</td><td>Anywhere</td></tr>
+          <tr><td>MPEG files with MPEG-1 or MPEG-2 video and AC-3 or MP2 sound</td><td class="good">Original file</td><td>None</td><td>Anywhere</td></tr>
+          <tr><td>The same H.264 in MKV, MOV or FLV, or with other sound such as DTS</td><td class="accent">Original picture in a new container, with AC-3 sound</td><td>Little</td><td>By time, if the TV can do it</td></tr>
+          <tr><td>HEVC, 4K, 10-bit and HDR, VP9, AV1, DivX and Xvid, upright phone videos</td><td class="warn">Converted to H.264 up to 1080p, with AC-3 sound</td><td>A lot</td><td>By time, if the TV can do it</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>You have a modern TV that plays everything? Start SlimDLNA with <code>-nt</code>, and it always sends the original file, including 4K and HDR.</p>
+
+    <h2>Technologies</h2>
+    <ul>
+      <li><strong>DLNA and UPnP AV</strong> with the services ContentDirectory and ConnectionManager: browse, search, sort, and events for changes</li>
+      <li><strong>SSDP</strong> so that TVs find the server by themselves</li>
+      <li><strong>HTTP streaming</strong> with byte ranges, and DLNA seeking by time in converted videos</li>
+      <li><strong>FFmpeg</strong> for reading, converting and previews</li>
+    </ul>
+
+    <h2>What does not work yet</h2>
+    <ul>
+      <li>Subtitles are not sent.</li>
+      <li>HDR videos that are converted look a little pale, because their colors are not adjusted.</li>
+      <li>Copy-protected files cannot be played. This includes films bought in the Apple TV app and other stores.</li>
+      <li>Music and photos are not served, only videos.</li>
+      <li>The server runs on macOS only. Linux is planned.</li>
+    </ul>
+  </div>
+  <div class="gap"></div>
+  <GetIt />
+</Base>
+
+<style>
+  .gap { height: 5rem; }
+</style>

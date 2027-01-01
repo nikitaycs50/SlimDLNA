@@ -61,6 +61,15 @@ public:
     static std::vector<std::string> lines();
     static void clear();
     
+    // For readers that fetch the log piece by piece. Every line has a number that
+    // never changes, also when older lines are deleted
+    struct Part {
+        uint64_t first = 0;             // Number of the oldest line that still exists
+        uint64_t next = 0;              // Number that the next new line will get
+        std::vector<std::string> lines; // The last ones before "next"
+    };
+    static Part linesFrom(uint64_t number, size_t max_lines);
+    
 private:
     std::ostream& stream_;
     std::ostringstream text_;

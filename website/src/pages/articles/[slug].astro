@@ -1,0 +1,68 @@
+---
+import { Image } from 'astro:assets';
+import { getCollection, render } from 'astro:content';
+import type { CollectionEntry } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import GetIt from '../../components/GetIt.astro';
+import { scene } from '../../data/scenes';
+import { author } from '../../data/schema';
+import { site } from '../../data/site';
+
+export async function getStaticPaths() {
+  const articles = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
+  return articles.map((article, i) => ({
+    params: { slug: article.id },
+    props: { article, more: [1, 2].map((n) => articles[(i + n) % articles.length]) },
+  }));
+}
+interface Props { article: CollectionEntry<'articles'>; more: CollectionEntry<'articles'>[] }
+const { article, more } = Astro.props;
+const { title, description, published, updated, sources, picture } = article.data;
+const { Content, headings } = await render(article);
+const url = `${site.url}/articles/${article.id}/`;
+const date = (d: Date) => d.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+const data = [{
+  '@type': 'Article', '@id': `${url}#article`, headline: title, description, url, mainEntityOfPage: { '@id': `${url}#page` }, inLanguage: 'en',
+  image: [`${site.url}/og/articles-${article.id}.jpg`], datePublished: published.toISOString(), dateModified: (updated ?? published).toISOString(),
+  author, publisher: author, articleSection: 'Guides', wordCount: article.body!.split(/\s+/).length,
+  citation: sources.map((source) => source.url),
+}];
+---
+<Base title={title} description={description} article={{ published, updated }} data={data} glow={picture}>
+  <article class="wrap">
+    <header class="page-head">
+      <div>
+      <p class="back"><a href="/articles/">All articles</a></p>
+      <h1>{title}</h1>
+      <p class="lead">{description}</p>
+      <p class="date">{updated ? 'Updated' : 'Published'} <time datetime={(updated ?? published).toISOString()}>{date(updated ?? published)}</time></p>
+      </div>
+      <Image src={scene(picture)} alt="" widths={[400, 800, 1200]} sizes="(max-width: 62rem) 92vw, 560px" loading="eager" />
+    </header>
+    <div class="with-toc">
+      <nav class="toc" aria-label="In this article">
+        {headings.filter((h) => h.depth === 2).map((h) => <a href={`#${h.slug}`}>{h.text}</a>)}
+      </nav>
+      <div class="prose">
+        <Content />
+        {sources.length > 0 && (
+          <h2>Sources</h2>
+          <ul>{sources.map((source) => <li><a href={source.url}>{source.title}</a></li>)}</ul>
+        )}
+        <h2>Read next</h2>
+        <ul>{more.map((next) => <li><a href={`/articles/${next.id}/`}>{next.data.title}</a></li>)}</ul>
+      </div>
+    </div>
+  </article>
+  <GetIt />
+</Base>
+
+<style>
+  .page-head { position: relative; display: grid; gap: 2.5rem 4rem; align-items: center; }
+  .page-head :global(img) { width: 100%; border-radius: 18px; }
+  h1 { font-size: clamp(2.4rem, 1.6rem + 2.6vw, 3.7rem); line-height: 1.04; }
+  .back { margin-bottom: 1.4rem; }
+  .date { margin: 1.3rem 0 0; color: var(--dim); }
+  @media (min-width: 62rem) { .page-head { grid-template-columns: 1.15fr 1fr; } }
+  @media (max-width: 62rem) { .toc { display: none; } }
+</style>

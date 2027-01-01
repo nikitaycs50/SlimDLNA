@@ -1,10 +1,8 @@
 #ifndef TUI_H
 #define TUI_H
 
-#include "server_state.h"
-#include "thumbnails.h"
+#include "control.h"
 #include <atomic>
-#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -12,18 +10,7 @@
 // Control panel in the terminal: status, videos, log and keyboard commands
 class Tui {
 public:
-    struct Info {
-        std::string name;
-        std::string address;                 // "http://192.168.1.2:8200"
-        std::string path;                    // Scanned folder
-        bool can_convert;                    // Is ffmpeg installed?
-        std::function<void()> rescan;        // Starts a rescan in the background
-        std::function<bool()> is_scanning;
-        std::function<void()> on_change;     // Settings that affect the TV have changed
-    };
-    
-    // thumbnails may be nullptr
-    Tui(ServerState& state, Thumbnails* thumbnails, const Info& info);
+    explicit Tui(const Control& control);
     
     // Is this program running in an interactive terminal?
     static bool isPossible();
@@ -34,10 +21,8 @@ public:
 private:
     enum class View { Status, Videos, Log, Help };
     
-    ServerState& state_;
-    Thumbnails* thumbnails_;
-    Info info_;
-    time_t started_;
+    const Control& control_;
+    std::string name_;           // Without control characters
     View view_ = View::Status;
     size_t videos_scroll_ = 0;
     size_t log_scroll_ = 0;      // Lines from the end, 0 follows the log

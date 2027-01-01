@@ -1,0 +1,123 @@
+---
+import '@fontsource-variable/funnel-display';
+import '@fontsource-variable/funnel-sans';
+import '../styles/global.css';
+import displayFont from '@fontsource-variable/funnel-display/files/funnel-display-latin-wght-normal.woff2?url';
+import sansFont from '@fontsource-variable/funnel-sans/files/funnel-sans-latin-wght-normal.woff2?url';
+import { light } from '../data/scenes';
+import { graph } from '../data/schema';
+import { covers, pages, site } from '../data/site';
+
+interface Props {
+  title: string;
+  description: string;
+  article?: { published: Date; updated?: Date };
+  kind?: string; // Type of page for search engines, such as CollectionPage
+  data?: object[]; // More structured data: what the page is about
+  crumb?: string; // Short name of the page in the breadcrumb
+  noindex?: boolean;
+  glow?: string; // The film that lights the top of the page, from src/assets/scenes
+}
+const { title, description, article, kind, data = [], crumb, noindex = false } = Astro.props;
+const path = Astro.url.pathname;
+const canonical = new URL(path, site.url).href;
+const glow = Astro.props.glow ?? covers[path]?.film;
+const own = article || covers[path]; // The home page shows the television instead
+const image = `${site.url}${own ? `/og/${path.slice(1, -1).replaceAll('/', '-')}.jpg` : '/og.png'}`;
+const schema = graph({ title, description, url: canonical, image, type: kind, about: data, crumb });
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex" /> : (
+      <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+      <link rel="canonical" href={canonical} />
+    )}
+    <meta name="author" content="NikitaY" />
+    <link rel="preload" href={displayFont} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sansFont} as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="application/rss+xml" title="SlimDLNA articles" href="/rss.xml" />
+    <meta name="theme-color" content="#11152b" />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={own ? `${title}, with a drawn film scene` : 'SlimDLNA on a television: a list of folders and a preview of a film'} />
+    {article && <meta property="article:published_time" content={article.published.toISOString()} />}
+    {article && <meta property="article:modified_time" content={(article.updated ?? article.published).toISOString()} />}
+    {article && <meta property="article:author" content="https://nikitay.com/" />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(schema).replace(/</g, '\\u003c')} />}
+  </head>
+  <body>
+    {glow && <img class="glow" src={await light(glow)} alt="" />}
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="logo" href="/"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#f5f6ff"/><path d="M11.5 8.5 L24 16 L11.5 23.5Z" fill="#11152b" stroke="#11152b" stroke-width="2" stroke-linejoin="round"/></svg>SlimDLNA</a>
+        <nav aria-label="Main">
+          {pages.map((page) => (
+            <a href={page.href} aria-current={Astro.url.pathname.startsWith(page.href) ? 'page' : undefined}>{page.label}</a>
+          ))}
+        </nav>
+        <a class="button get" href="/get/">Get SlimDLNA</a>
+      </div>
+    </header>
+    <main id="content"><slot /></main>
+    <footer>
+      <div class="wrap foot">
+        <nav aria-label="Footer">
+          <a href="/get/">Get SlimDLNA</a>
+          {pages.map((page) => <a href={page.href}>{page.label}</a>)}
+          <a href={site.github}>Source code on GitHub</a>
+          <a href={`${site.github}/issues`}>Report a problem</a>
+        </nav>
+        <div>
+        <p>SlimDLNA {site.version} is free and open source under the MIT license. This website sets no cookies and does not track you.</p>
+        <p>© 2025-2027 <a href="https://nikitay.com/">NikitaY.com</a>. TV brands belong to their owners, who are not connected with SlimDLNA.</p>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .skip { position: absolute; left: -99rem; background: var(--white); color: var(--room); padding: .5rem 1rem; z-index: 9; }
+  .skip:focus { left: 1rem; top: 1rem; }
+  header { position: relative; z-index: 2; }
+  /* The picture lights the top of the page, like the TV on the home page */
+  .glow { position: absolute; z-index: -1; left: 0; top: 0; width: 100%; max-width: none; height: 38rem; object-fit: cover; filter: blur(80px) saturate(1.7) brightness(.8); opacity: .55; mask-image: linear-gradient(#000, transparent); pointer-events: none; }
+  .bar { display: flex; align-items: center; gap: .8rem 2rem; padding-block: 1.2rem; flex-wrap: wrap; }
+  .logo { display: flex; align-items: center; gap: .6rem; color: var(--white); font-family: var(--display); font-weight: 600; font-size: 1.35rem; letter-spacing: -.02em; text-decoration: none; }
+  .bar nav { flex: 1; display: flex; flex-wrap: wrap; gap: .2rem; }
+  .bar nav a { color: var(--text); text-decoration: none; font-size: 1.05rem; line-height: 1.3; padding: .45em .95em; border-radius: 99px; }
+  .bar nav a:hover { background: rgb(255 255 255 / .12); color: var(--white); }
+  .bar nav a[aria-current] { background: var(--white); color: var(--room); }
+  .get { font-size: 1.05rem; line-height: 1.3; padding: .55em 1.2em; }
+  footer { padding-block: 4rem; color: var(--dim); }
+  .foot { display: grid; gap: 2rem 5rem; }
+  footer nav { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: .5rem 3rem; }
+  footer nav a { color: var(--text); text-decoration: none; }
+  footer nav a:hover { color: var(--white); text-decoration: underline; }
+  footer p { margin: 0 0 .8em; }
+  @media (min-width: 62rem) { .foot { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 52rem) {
+    .bar { justify-content: space-between; }
+    .bar nav { order: 3; flex-basis: 100%; justify-content: space-between; margin-inline: -.6rem; }
+    .bar nav a { font-size: 1rem; padding-inline: .6em; }
+  }
+</style>

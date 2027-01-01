@@ -64,6 +64,9 @@ public:
     explicit MediaLibrary(std::vector<VideoFile> videos = {});
     
     // Get all videos
+    // In the order the control panels show them: folder by folder, or newest first
+    std::vector<const VideoFile*> inDisplayOrder(bool folders) const;
+    
     const std::vector<VideoFile>& getVideos() const;
     
     // Get a video or folder by its object ID, or nullptr

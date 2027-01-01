@@ -1,0 +1,29 @@
+---
+import { site } from '../data/site';
+import Command from './Command.astro';
+---
+<section class="tonight">
+  <div class="wrap grid">
+    <div>
+      <h2>Put your own films on your TV tonight</h2>
+      <p class="lead">SlimDLNA is free, open source, and runs on the Mac you already have. No account, no subscription, no cloud.</p>
+      <div class="actions">
+        <a class="button" href="/get/">Get SlimDLNA</a>
+        <a class="button button-quiet" href={site.github}>See the source code</a>
+      </div>
+    </div>
+    <Command code={`git clone ${site.github}.git\ncd SlimDLNA && ./build.sh\n./build/slimdlna ~/Movies`} />
+  </div>
+</section>
+
+<style>
+  /* A blue screen, for once a good one */
+  .tonight { background: var(--blue); padding-block: clamp(4rem, 8vw, 7rem); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem 5rem; align-items: center; }
+  h2 { margin-bottom: 1.2rem; }
+  .lead { margin-bottom: 2rem; color: #e3e9ff; }
+  .button-quiet { background: rgb(9 20 80 / .32); }
+  .button-quiet:hover { background: rgb(9 20 80 / .5); }
+  .grid :global(.command) { background: var(--room); margin: 0; padding: 1.3rem 1.1rem 1.3rem 1.6rem; }
+  @media (min-width: 62rem) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>

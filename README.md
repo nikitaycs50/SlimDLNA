@@ -3,11 +3,11 @@
 </p>
 
 # SlimDLNA - High-Performance DLNA Media Server
-**by [NikitaY.com](https://nikitay.com)**
+**[SlimDLNA.com](https://slimdlna.com/)**, by [NikitaY.com](https://nikitay.com)
 
 A lightweight DLNA/UPnP media server for macOS, written in C++ with FFmpeg integration. Stream your video collection to any DLNA-compatible device on your local network, with special care for older TVs.
 
-[Quickstart](docs/QUICKSTART.md) · [Changelog](CHANGELOG.md)
+[Quickstart](docs/QUICKSTART.md) · [Changelog](CHANGELOG.md) · [Website](https://slimdlna.com/)
 
 ## Features
 
@@ -15,11 +15,16 @@ A lightweight DLNA/UPnP media server for macOS, written in C++ with FFmpeg integ
 - 📁 **Your folders on the TV**: Browse your videos the way you have organized them
 - 🖼️ **Previews**: The TV shows a picture from each video
 - 🎛️ **Control panel**: See what is playing, read the log and change settings while the server runs
+- 📱 **Web interface**: The same controls in any browser at home, also on your phone
 - 📡 **DLNA/UPnP**: SSDP discovery, ContentDirectory (browse, search, sort) and ConnectionManager services
 - ⚡ **Seeking**: By position in original files, by time in converted ones
 
 <p align="center">
   <img src="docs/assets/control-panel.png" alt="Control panel in the terminal: server status, videos that are playing, devices and the latest log messages" width="800">
+</p>
+
+<p align="center">
+  <img src="docs/assets/web-interface.png" alt="Web interface in a browser: list of videos with preview pictures, and buttons for all settings" width="800">
 </p>
 
 ## Supported Video Formats
@@ -61,13 +66,15 @@ Without a folder, the server uses `~/Movies`.
 | Option | Meaning |
 |---|---|
 | `-n`, `--name NAME` | Name shown on the TV (default: SlimDLNA) |
-| `-p`, `--port PORT` | HTTP port (default: 8200) |
+| `-p`, `--port PORT` | Port for TVs (default: 8200) |
 | `-m`, `--max COUNT` | Serve the COUNT most recently modified videos (default: 100) |
 | `-f`, `--flat` | Show one list, newest first, instead of your folders |
 | `--no-thumbnails` | No preview pictures |
 | `-t`, `--transcode` | Convert every video, even TV-compatible ones |
 | `-nt`, `--notranscode` | Never convert, always send the original file |
 | `-s`, `--simple` | Do not announce DLNA profiles, for very old or problematic TVs |
+| `-w`, `--web PORT` | Port of the web interface (default: 58085) |
+| `--no-web` | No web interface |
 | `-v`, `-vv`, `-vvv` | Log requests, details, or everything including SOAP messages |
 | `--plain` | Print a simple log instead of the control panel |
 | `-a`, `--about`, `--version` | Show version and system information |
@@ -98,6 +105,14 @@ The control panel opens when the server is started in a terminal. If the output 
 | `q` | Stop the server |
 
 Changes apply immediately. Leave the list on the TV and open it again to see them.
+
+### Web Interface
+
+Open <http://localhost:58085> on the computer that runs the server, or the address from the status view on another device. Views, buttons and keys are the same as in the control panel.
+
+Everybody in your home network can see the status, the videos and the log. To change a setting or stop the server from another device, enter the PIN from the status view (with `--plain`, it is printed at the start). The PIN is new after every start. On the same computer, no PIN is needed.
+
+The connection is not encrypted. That is fine at home, but do not open the port to the internet. To switch the web interface off, use `--no-web`.
 
 ### Folders
 
@@ -142,6 +157,7 @@ Some older TVs do not support seeking by time, so they cannot skip in converted 
 
 - **SSDP Port**: 1900 (UDP, multicast)
 - **HTTP Port**: 8200 (TCP, change with `-p`)
+- **Web Interface**: 58085 (TCP, change with `-w`, off with `--no-web`)
 - **Protocol**: DLNA/UPnP 1.0
 
 Make sure these ports are not blocked by your firewall.
@@ -166,13 +182,13 @@ Once the server is running:
 ### Devices Can't Discover Server
 
 - Ensure both server and devices are on the same network
-- Check firewall settings (allow ports 1900 and 8200)
+- Check firewall settings (allow ports 1900 and 8200, and 58085 for the web interface)
 - Some networks block multicast traffic - check router settings
 - Check the server IP shown at startup: it must be in the same network as the TV
 
 ### Port Already in Use
 
-If port 8200 is used by another application, choose a different one with `-p`.
+If port 8200 is used by another application, choose a different one with `-p`. If port 58085 is in use, the server starts without the web interface. Choose another port with `-w`.
 
 ### A Video Does Not Play
 
@@ -199,7 +215,9 @@ brew reinstall ffmpeg
 | `scanner.cpp` | Finds video files and reads their metadata with FFmpeg |
 | `main.cpp` | Starts and stops everything |
 | `cli.cpp` | Command line options and help |
-| `tui.cpp` | Control panel |
+| `tui.cpp` | Control panel in the terminal |
+| `web_server.cpp` | Web interface: page, JSON interface and PIN. The page itself is in `web/` |
+| `control.h` | What both control panels show and can do |
 | `server_state.cpp` | Everything that can change while the server runs: library, settings, active streams, devices |
 | `media.cpp` | Video library, folders and DIDL-Lite XML |
 | `thumbnails.cpp` | Creates and stores the previews |
@@ -213,14 +231,14 @@ brew reinstall ffmpeg
 | `ssdp.cpp` | Discovery via multicast |
 | `device.cpp` | UPnP device and service descriptions |
 
-The icons in `icons/` are compiled into the program.
+The icons in `icons/` and the page in `web/` are compiled into the program. The website [SlimDLNA.com](https://slimdlna.com/) is in `website/`, see its [README](website/README.md).
 
 ### Tests
 
-The tests start the server and act like a TV: they discover it, browse, and play generated sample videos. A second part operates the control panel. They need Python 3 and take about 15 seconds.
+The tests start the server and act like a TV: they discover it, browse, and play generated sample videos. Two more parts operate the control panel and the web interface. They need Python 3 and take about 15 seconds.
 
 ```bash
-cd build && ctest -j2 --output-on-failure
+cd build && ctest -j3 --output-on-failure
 ```
 
 ### Version Number
@@ -229,7 +247,7 @@ The version is set in `CMakeLists.txt`. The build number in `version.txt` increa
 
 ## License
 
-This project is provided as-is for educational and personal use.
+[MIT](LICENSE)
 
 ## Contributing
 
@@ -237,7 +255,6 @@ Contributions are welcome! Areas for improvement:
 
 - Subtitle streaming
 - HDR tone mapping
-- Web-based management interface
 - Cross-platform support (Linux, Windows)
 
 ## Credits
@@ -246,12 +263,13 @@ Contributions are welcome! Areas for improvement:
 
 Built with ❤️ using C++17, FFmpeg, and libmicrohttpd.
 
-- Website: [https://nikitay.com](https://nikitay.com)
+- Website: [https://slimdlna.com](https://slimdlna.com/)
+- Author: [https://nikitay.com](https://nikitay.com)
 - High-performance media solutions for developers
 
 ---
 
 **Note**: This server is designed for local network use only. Do not expose it to the public internet without proper security measures.
 
-© 2025-2027 NikitaY.com. All rights reserved.
+© 2025-2027 NikitaY.com. Released under the [MIT license](LICENSE).
 

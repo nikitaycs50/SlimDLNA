@@ -1,0 +1,37 @@
+---
+// All articles with a picture: two large ones about owning films, then the guides
+import { Image } from 'astro:assets';
+import { getCollection } from 'astro:content';
+import { scene } from '../data/scenes';
+interface Props { level?: 'h2' | 'h3' }
+const { level: Title = 'h3' } = Astro.props;
+const articles = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
+---
+<ul class="articles">
+  {articles.map((article) => (
+    <li>
+      <Image src={scene(article.data.picture)} alt="" widths={[400, 800, 1200]} sizes="(max-width: 48rem) 92vw, 600px" />
+      <Title><a href={`/articles/${article.id}/`}>{article.data.title}</a></Title>
+      <p>{article.data.description}</p>
+    </li>
+  ))}
+</ul>
+
+<style>
+  .articles { list-style: none; margin: 3.5rem 0 0; padding: 0; display: grid; gap: 3rem 2rem; }
+  li { position: relative; min-width: 0; }
+  img { width: 100%; border-radius: 16px; transition: scale .25s cubic-bezier(.2, .9, .3, 1.2), box-shadow .25s; }
+  /* Selected like on a TV */
+  li:hover img, li:focus-within img { scale: 1.025; box-shadow: 0 0 0 4px #fff, 0 24px 50px -10px rgb(4 6 20 / .7); }
+  h2, h3 { font-size: 1.4rem; line-height: 1.2; font-weight: 560; letter-spacing: -.015em; margin: 1.4rem 0 .5rem; }
+  a { text-decoration: none; }
+  a::after { content: ''; position: absolute; inset: 0; } /* The whole article is the link */
+  a:focus-visible { outline: none; }
+  p { margin: 0; color: var(--dim); font-size: 1.05rem; line-height: 1.5; }
+  @media (min-width: 48rem) {
+    .articles { grid-template-columns: repeat(6, 1fr); }
+    li { grid-column: span 2; }
+    li:nth-child(-n + 2) { grid-column: span 3; }
+    li:nth-child(-n + 2) :is(h2, h3) { font-size: clamp(1.6rem, 1.2rem + 1.2vw, 2.1rem); line-height: 1.12; letter-spacing: -.025em; }
+  }
+</style>

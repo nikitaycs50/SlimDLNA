@@ -27,9 +27,9 @@ DeliveryOptions ServerState::options() const {
     return options_;
 }
 
-void ServerState::setOptions(const DeliveryOptions& options) {
+void ServerState::changeOptions(const std::function<void(DeliveryOptions&)>& change) {
     std::lock_guard<std::mutex> lock(mutex_);
-    options_ = options;
+    change(options_);
     increaseUpdateId();
 }
 

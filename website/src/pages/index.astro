@@ -1,0 +1,220 @@
+---
+import type { ImageMetadata } from 'astro';
+import { getImage, Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import Television from '../components/Television.astro';
+import Command from '../components/Command.astro';
+import GetIt from '../components/GetIt.astro';
+import Articles from '../components/Articles.astro';
+import { scene } from '../data/scenes';
+import { author } from '../data/schema';
+import { site } from '../data/site';
+import web from '../assets/shots/web-status.png';
+import phone from '../assets/shots/phone-videos.png';
+import terminal from '../assets/shots/tui-status.png';
+
+// What each way of sending changes in the file
+const ways = [
+  { name: 'Original', tone: 'good', parts: ['Same container', 'Same picture', 'Same sound'], text: 'H.264 in MP4, or a DVD-style MPEG file. The TV gets your file exactly as it is, you can skip anywhere, and your Mac has nothing to do.' },
+  { name: 'Repackaged', tone: 'accent', parts: ['New container', 'Same picture', 'New sound'], text: 'The picture is fine, but the TV does not open MKV or cannot decode the sound. The picture stays untouched, only the wrapping and the audio change.' },
+  { name: 'Converted', tone: 'warn', parts: ['New container', 'New picture', 'New sound'], text: 'HEVC, 4K, 10-bit, VP9, old AVI. Your Mac turns it into H.264 at up to 1080p while you watch. Nothing is written to your disk.' },
+];
+const shot = async (src: ImageMetadata) => new URL((await getImage({ src, width: 1600, format: 'webp' })).src, site.url).href;
+const software = {
+  '@type': 'SoftwareApplication',
+  '@id': `${site.url}/#software`,
+  name: site.name,
+  description: site.description,
+  url: `${site.url}/`,
+  downloadUrl: `${site.url}/get/`,
+  installUrl: `${site.url}/get/`,
+  softwareVersion: site.version,
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'macOS',
+  license: 'https://opensource.org/license/mit',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+  featureList: ['DLNA and UPnP media server', 'Converts MKV, HEVC and 4K for older TVs', 'Keeps your folders', 'Preview pictures', 'Control panel in the terminal', 'Web interface with PIN'],
+  screenshot: [await shot(web), await shot(terminal)],
+  sameAs: [site.github],
+  author,
+};
+// Shown on the page and described for search engines, always with the same words
+const questions = [
+  ['What is a DLNA server?', 'A DLNA server is a program that offers the videos on your computer to TVs and players in your home network. The TV finds it by itself and plays the files without an extra app, cable or account. SlimDLNA is a DLNA server for the Mac.'],
+  ['Can an old TV play MKV files?', 'Often not directly, because many older TVs do not open MKV or lack its codecs. SlimDLNA solves this while you watch: it repackages or converts the video to a format that older TVs understand. Your file stays as it is.'],
+  ['What does it cost?', 'Nothing. SlimDLNA is open source under the MIT license. There is no paid version.'],
+  ['Do my videos leave my home?', 'No. Videos go from your Mac to your TV over your own network. There is no account and no cloud, and SlimDLNA does not send statistics.'],
+  ['Does my Mac have to stay on?', 'Yes, while you watch. An older Mac that you no longer use makes a good media server.'],
+  ['Is there a version for Linux or Windows?', 'Not yet. SlimDLNA 2 runs on macOS. Linux is planned.'],
+];
+const faq = { '@type': 'FAQPage', '@id': `${site.url}/#questions`, mainEntity: questions.map(([name, text]) => (
+  { '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) };
+---
+<Base title="SlimDLNA: free DLNA media server for the Mac and older TVs" description="Stream the videos on your Mac to any DLNA TV, even an old one. SlimDLNA is free and open source, keeps your folders, and converts what your TV cannot play." data={[software, faq]}>
+  <section class="hero">
+    <div class="wrap stage">
+      <div class="words">
+        <h1>Your own films, on the TV you already have</h1>
+        <p class="lead">SlimDLNA is a small media server for your Mac. Your TV finds it by itself, shows your folders, and plays your videos. Anything an older TV cannot play is converted while you watch.</p>
+        <div class="actions">
+          <a class="button" href="/get/">Get SlimDLNA</a>
+          <a class="button button-quiet" href="/how-to/">See how it works</a>
+        </div>
+      </div>
+      <Television />
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>From a folder to your sofa in three steps</h2>
+      <ol class="steps">
+        <li>
+          <div class="pane typed">
+            <svg viewBox="0 0 120 92" aria-hidden="true"><path d="M4 16a9 9 0 0 1 9-9h27a9 9 0 0 1 7 3.3l6 7.4a9 9 0 0 0 7 3.3h47a9 9 0 0 1 9 9v46a9 9 0 0 1-9 9H13a9 9 0 0 1-9-9Z" fill="#4f7bff"/><path d="M4 36a9 9 0 0 1 9-9h94a9 9 0 0 1 9 9v40a9 9 0 0 1-9 9H13a9 9 0 0 1-9-9Z" fill="#8cc4ff"/><path d="M52 43.5v25l20-12.5Z" fill="#11152b" stroke="#11152b" stroke-width="4" stroke-linejoin="round"/></svg>
+            <Command code="slimdlna ~/Movies" />
+          </div>
+          <h3>Name your folder</h3>
+          <p>That is the whole setup. There is nothing to import and no library to maintain. Your files stay where they are.</p>
+        </li>
+        <li>
+          <div class="pane sources" aria-hidden="true"><span>HDMI 1</span><span>HDMI 2</span><span class="on">SlimDLNA</span><span>USB</span></div>
+          <h3>Find it on the TV</h3>
+          <p>Open the list of sources or the media player on your TV. SlimDLNA announces itself on your home network, so it is already there.</p>
+        </li>
+        <li>
+          <div class="pane films" aria-hidden="true">{['beach', 'snow', 'train', 'city'].map((name) => <Image src={scene(name)} alt="" width={400} />)}</div>
+          <h3>Press play</h3>
+          <p>You see the same folders as on your disk, with a picture from each video. Pick one. SlimDLNA decides how to send it.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band wall">
+    <div class="wrap">
+      <h2>It knows what an older TV can play</h2>
+      <p class="lead intro">A TV from 2011 has never heard of HEVC or HDR. SlimDLNA checks every file and changes as little as possible.</p>
+      <dl class="ways">
+        {ways.map((way) => (
+          <div>
+            <dt class={way.tone}>{way.name}</dt>
+            <dd class="parts">{way.parts.map((part) => <span class:list={{ new: part.startsWith('New') }}>{part}</span>)}</dd>
+            <dd>{way.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p><a href="/supported/">See all formats and TVs</a></p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>Control it from the keyboard or the sofa</h2>
+      <p class="lead intro">While the server runs, you see what is playing and how fast, which devices are connected, and every request they send. Settings change at once, without a restart.</p>
+      <div class="screens">
+        <div class="browser">
+          <Image src={web} alt="Web interface in a browser: server status, two videos that are playing, and the latest messages" widths={[480, 800, 1200, 2000]} sizes="(max-width: 60rem) 94vw, 900px" />
+        </div>
+        <div class="phone">
+          <Image src={phone} alt="Web interface on a phone: the list of videos with pictures" widths={[260, 520, 780]} sizes="260px" />
+        </div>
+      </div>
+      <p class="caption">The web interface opens in any browser at home. Everyone can look. Changing something from another device needs a PIN.</p>
+      <div class="terminal">
+        <Image src={terminal} alt="Control panel in the terminal with the same information and keyboard shortcuts" widths={[480, 800, 1100, 2000]} sizes="(max-width: 60rem) 94vw, 760px" />
+        <div>
+          <h3>The same panel in your terminal</h3>
+          <p>Press <kbd>v</kbd> for more detail in the log, <kbd>t</kbd> to change converting, <kbd>f</kbd> for folders or one list, <kbd>r</kbd> to find new videos. The keys also work in the browser.</p>
+          <p><a href="/features/">Tour all features</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band wall">
+    <div class="wrap">
+      <h2>Keep what you paid for</h2>
+      <p class="lead intro">Stores close, licenses end, and films leave. A file on your own disk stays. These guides help you build a library that is really yours.</p>
+      <Articles />
+    </div>
+  </section>
+
+  <section class="band questions">
+    <div class="wrap">
+      <h2>Good to know</h2>
+      <div class="answers">
+        {questions.map(([question, answer]) => <div><h3>{question}</h3><p>{answer}</p></div>)}
+      </div>
+    </div>
+  </section>
+
+  <GetIt />
+</Base>
+
+<style>
+  /* The light of the TV reaches the menu above it */
+  .hero { position: relative; padding-bottom: clamp(2rem, 4vw, 3rem); }
+  .words { position: relative; z-index: 1; text-align: center; padding-top: clamp(1.5rem, 3.2vw, 2.4rem); margin-bottom: clamp(2rem, 3vw, 2.4rem); }
+  .words h1 { font-size: clamp(2.7rem, 1.1rem + 3.5vw, 4.15rem); }
+  .words .lead { margin: 1.1rem auto 1.5rem; color: var(--text); font-size: clamp(1.15rem, 1.1rem + .25vw, 1.3rem); max-width: 62ch; text-wrap: balance; }
+  .words .actions { justify-content: center; }
+  .words .button-quiet { background: rgb(17 21 43 / .6); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .35); }
+  .words .button-quiet:hover { background: rgb(17 21 43 / .85); }
+  .intro { margin: 1.3rem 0 0; }
+  .wall { background: var(--wall); }
+  .wall :global(.command) { background: var(--room); }
+
+  .steps { list-style: none; counter-reset: step; margin: 3.5rem 0 0; padding: 0; display: grid; gap: 3rem 2rem; }
+  .steps li { counter-increment: step; min-width: 0; }
+  .steps h3 { margin: 1.5rem 0 .5rem; }
+  .steps h3::before { content: counter(step) '. '; color: var(--dim); }
+  .steps p { margin: 0; }
+  .pane { aspect-ratio: 16 / 10; border-radius: 18px; overflow: hidden; background: linear-gradient(150deg, #27357a, #1a2148 75%); }
+  .typed { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; gap: 1rem; padding: 1.3rem; }
+  .typed svg { height: 100%; max-height: 7rem; }
+  .typed :global(.command) { width: 100%; }
+  .pane :global(.command) { margin: 0; background: var(--room); }
+  .sources { display: grid; align-content: center; gap: .15rem; padding: 0 16%; font-weight: 520; color: #b9c2ea; }
+  .sources span { padding: .45rem 1rem; border-radius: 10px; }
+  .sources .on { background: #fff; color: #141a3c; scale: 1.06; box-shadow: 0 8px 24px rgb(5 8 30 / .45); }
+  .films { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; align-content: center; padding: 1.5rem; }
+  .films img { border-radius: 8px; }
+  .films img:first-child { scale: 1.1; outline: 3px solid #fff; box-shadow: 0 10px 30px rgb(5 8 30 / .6); position: relative; }
+
+  .ways { margin: 3.5rem 0 2.5rem; display: grid; gap: 3rem; }
+  .ways div { display: grid; gap: .9rem 4rem; }
+  .ways dt { font-family: var(--display); font-size: clamp(1.7rem, 1.4rem + 1vw, 2.3rem); line-height: 1.1; font-weight: 540; letter-spacing: -.025em; }
+  .ways dd { margin: 0; max-width: 62ch; }
+  /* A file: thin wrapping, much picture, some sound. Colored parts are new */
+  .ways .parts { display: grid; grid-template-columns: 1.15fr 2.2fr 1fr; gap: 4px; max-width: none; font-size: 1rem; line-height: 1.25; font-weight: 550; }
+  .parts span { display: flex; align-items: center; min-height: 3.6rem; padding: .5rem 1rem; background: #333d70; color: var(--white); }
+  .parts span:first-child { border-radius: 12px 4px 4px 12px; }
+  .parts span:last-child { border-radius: 4px 12px 12px 4px; }
+  .accent + .parts .new { background: var(--sky); color: var(--room); }
+  .warn + .parts .new { background: var(--lamp); color: var(--room); }
+
+  .screens { position: relative; margin-top: 3.5rem; padding-right: clamp(0px, 14vw, 10rem); }
+  .screens img { width: 100%; }
+  .browser img, .terminal img { border-radius: 16px; box-shadow: 0 0 0 1px var(--line), 0 40px 80px -30px rgb(42 91 240 / .55); }
+  .phone { position: absolute; right: 0; bottom: -3rem; width: clamp(7rem, 21vw, 16rem); }
+  .phone img { border-radius: clamp(1rem, 2.4vw, 2rem); border: clamp(4px, .6vw, 8px) solid #07091a; box-shadow: 0 0 0 1px rgb(255 255 255 / .2), 0 30px 60px rgb(4 6 20 / .7); }
+  .caption { margin: 1.3rem 0 0; color: var(--dim); font-size: 1.05rem; max-width: min(50ch, 66%); }
+  .terminal { display: grid; gap: 2.5rem 4rem; align-items: center; margin-top: clamp(5rem, 10vw, 8rem); }
+  .terminal h3 { font-size: clamp(1.6rem, 1.3rem + 1vw, 2.1rem); line-height: 1.12; margin-bottom: 1rem; }
+
+  .answers { display: grid; gap: 2.5rem 5rem; margin-top: 3rem; }
+  .answers h3 { margin-bottom: .5rem; }
+  .answers p { margin: 0; }
+  @media (min-width: 60rem) {
+    .steps { grid-template-columns: repeat(3, 1fr); }
+    .ways div { grid-template-columns: 1fr 1.25fr; }
+    .ways dt { align-self: end; }
+    .ways dd:last-child { grid-column: 1; grid-row: 2; }
+    .ways .parts { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+    .parts span { min-height: 5.5rem; padding-inline: 1.3rem; }
+    .terminal { grid-template-columns: 1.7fr 1fr; }
+    .answers { grid-template-columns: 1fr 1fr; }
+  }
+</style>

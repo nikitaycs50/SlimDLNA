@@ -1,0 +1,247 @@
+---
+// The television on the home page. Visitors browse a small library with the
+// remote, just like on their own TV. Works as a plain list without JavaScript
+import { getImage } from 'astro:assets';
+import { light, scene } from '../data/scenes';
+
+const video = async (name: string, picture: string, length: number, how: string) => ({
+  name, length, how, light: await light(picture),
+  picture: (await getImage({ src: scene(picture), width: 1600, format: 'webp', quality: 82 })).src,
+});
+const ORIGINAL = 'Sent as it is';
+const REPACKAGED = 'New container, same picture';
+const CONVERTED = 'Converted while you watch';
+const library = [
+  { name: 'Classics', items: await Promise.all([
+    video('A Trip to the Moon (1902).mp4', 'moon', 774, ORIGINAL),
+    video('Metropolis (1927).mp4', 'robot', 9180, ORIGINAL),
+    video('Nosferatu (1922).mkv', 'castle', 5640, REPACKAGED),
+    video('The General (1926).mkv', 'train', 4680, REPACKAGED)]) },
+  { name: 'Family', items: await Promise.all([
+    video('Beach day.mp4', 'beach', 1324, ORIGINAL),
+    video('Birthday party.mp4', 'birthday', 2530, ORIGINAL),
+    video('Winter cabin.avi', 'snow', 1872, CONVERTED)]) },
+  { name: 'Travel', items: await Promise.all([
+    video('A night in the city.mp4', 'city', 958, ORIGINAL),
+    video('Hiking the Alps.mp4', 'alps', 3121, ORIGINAL),
+    video('River from above 4K HDR.mov', 'drone', 527, CONVERTED)]) },
+];
+const first = 1; // Selected at the start
+---
+<div class="set" id="tv" data-library={JSON.stringify(library)} data-first={first}>
+  <div class="light" aria-hidden="true"><img src={library[first].items[0].light} alt="" /><img src={library[first].items[0].light} alt="" /></div>
+  <div class="tv">
+    <div class="screen">
+      <div class="browse">
+        <p class="path"><span id="tv-path">Living Room</span><span id="tv-count">{library.length} folders</span></p>
+        <ul id="tv-list">
+          {library.map((folder, i) => (
+            <li><button type="button" class:list={{ selected: i === first }} tabindex="-1"><span class="name">{folder.name}</span><span class="info">{folder.items.length} videos</span></button></li>
+          ))}
+        </ul>
+        <div class="selection">
+          <img id="tv-preview" src={library[first].items[0].picture} alt="" width="960" height="540" fetchpriority="high" />
+          <p id="tv-detail">{library[first].items.map((item) => item.name.replace(/\.\w+$/, '')).join(', ')}</p>
+        </div>
+      </div>
+      <div class="player" hidden>
+        <img id="tv-picture" alt="" width="960" height="540" />
+        <div class="osd">
+          <p><strong id="tv-title"></strong><span id="tv-how"></span></p>
+          <progress id="tv-progress" max="1" value="0" aria-label="Position"></progress>
+          <p class="times"><span id="tv-time"></span><span id="tv-length"></span></p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="hint">Try it. This is a demo library: use the remote, or click a folder.</p>
+  <div class="remote" role="group" aria-label="Remote control for the television">
+    <button type="button" data-key="up" aria-label="Up"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13 L10 7 L16 13"/></svg></button>
+    <button type="button" data-key="back" aria-label="Back"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4 L7 10 L13 16"/></svg></button>
+    <button type="button" data-key="ok" class="ok">OK</button>
+    <button type="button" data-key="open" aria-label="Open"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4 L13 10 L7 16"/></svg></button>
+    <button type="button" data-key="down" aria-label="Down"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7 L10 13 L16 7"/></svg></button>
+  </div>
+  <p class="sr" aria-live="polite" id="tv-live"></p>
+</div>
+
+<script>
+  interface Video { name: string; length: number; how: string; picture: string; light: string }
+  interface Folder { name: string; items: Video[] }
+
+  const set = document.getElementById('tv')!;
+  const library: Folder[] = JSON.parse(set.dataset.library!);
+  const $ = (id: string) => document.getElementById(`tv-${id}`)!;
+  const browse = set.querySelector<HTMLElement>('.browse')!;
+  const player = set.querySelector<HTMLElement>('.player')!;
+
+  let folder: Folder | null = null;
+  let selected = Number(set.dataset.first);
+  let playing: Video | null = null;
+  let position = 0;
+
+  const time = (seconds: number) =>
+    [seconds / 3600, seconds / 60, seconds].map((n, i) => String(Math.floor(n) % (i ? 60 : 99)).padStart(i ? 2 : 1, '0')).join(':');
+  const entries = () => folder ? folder.items : library;
+  const say = (text: string) => { $('live').textContent = text; };
+
+  // The room takes the color of the picture: fade between two blurred copies
+  const lights = [...set.querySelectorAll<HTMLImageElement>('.light img')];
+  let lit = 0;
+  function shine(source: string) {
+    if (lights[lit].getAttribute('src') === source) return;
+    lit = 1 - lit;
+    lights[lit].src = source;
+    lights.forEach((image, i) => { image.style.opacity = i === lit ? '1' : '0'; });
+  }
+
+  function draw() {
+    set.classList.toggle('playing', playing !== null);
+    browse.hidden = playing !== null;
+    player.hidden = playing === null;
+    if (playing) {
+      $('time').textContent = time(position);
+      ($('progress') as HTMLProgressElement).value = position / playing.length;
+      return;
+    }
+    $('path').textContent = folder ? `Living Room / ${folder.name}` : 'Living Room';
+    $('count').textContent = folder ? `${folder.items.length} videos` : `${library.length} folders`;
+    $('list').replaceChildren(...entries().map((entry, i) => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1; // The remote is for the keyboard
+      button.className = i === selected ? 'selected' : '';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = entry.name;
+      const info = document.createElement('span');
+      info.className = 'info';
+      info.textContent = 'items' in entry ? `${entry.items.length} videos` : time(entry.length);
+      button.append(name, info);
+      button.addEventListener('click', () => { selected = i; press('ok'); });
+      item.append(button);
+      return item;
+    }));
+    const current = entries()[selected];
+    const shown = 'items' in current ? current.items[0] : current;
+    ($('preview') as HTMLImageElement).src = shown.picture;
+    shine(shown.light);
+    $('detail').textContent = 'items' in current
+      ? current.items.map((item) => item.name.replace(/\.\w+$/, '')).join(', ') : current.how;
+  }
+
+  function press(key: string) {
+    if (playing) {
+      if (key === 'back' || key === 'ok') {
+        say(`Stopped ${playing.name}`);
+        playing = null;
+      } else {
+        // Skip like with the arrow keys of a real remote
+        const step = key === 'open' || key === 'up' ? 1 : -1;
+        position = Math.min(playing.length - 1, Math.max(0, position + step * playing.length / 12));
+      }
+      return draw();
+    }
+    const count = entries().length;
+    if (key === 'up') selected = (selected + count - 1) % count;
+    if (key === 'down') selected = (selected + 1) % count;
+    if (key === 'back' && folder) {
+      selected = library.indexOf(folder);
+      folder = null;
+    }
+    const entry = entries()[selected];
+    if (key === 'ok' || key === 'open') {
+      if ('items' in entry) {
+        folder = entry;
+        selected = 0;
+        say(`Opened ${entry.name}. ${entry.items[0].name}`);
+      } else {
+        playing = entry;
+        position = 0;
+        ($('picture') as HTMLImageElement).src = entry.picture;
+        $('title').textContent = entry.name;
+        $('how').textContent = entry.how;
+        $('length').textContent = time(entry.length);
+        say(`Playing ${entry.name}. ${entry.how}`);
+      }
+    } else {
+      say(entry.name);
+    }
+    draw();
+  }
+
+  for (const button of set.querySelectorAll<HTMLElement>('[data-key]')) {
+    button.addEventListener('click', () => press(button.dataset.key!));
+  }
+  // Arrow keys work once the remote has been used, so they do not stop the page from scrolling
+  set.querySelector('.remote')!.addEventListener('keydown', (event) => {
+    const key = { ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'open', ArrowLeft: 'back', Escape: 'back' }[(event as KeyboardEvent).key];
+    if (!key) return;
+    event.preventDefault();
+    press(key);
+  });
+  setInterval(() => {
+    if (!playing || document.hidden) return;
+    position = Math.min(playing.length, position + 1);
+    draw();
+  }, 1000);
+  draw();
+</script>
+
+<style is:global>
+  .set { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem 2rem; }
+  .set > :not(.light) { position: relative; }
+  .light { position: absolute; inset: -6rem 0 -9rem; pointer-events: none; overflow: hidden; mask-image: linear-gradient(transparent 4%, #000 50%, #000 70%, transparent); transition: filter 1.2s; }
+  .light img { position: absolute; left: 50%; top: 24%; width: min(104%, 92rem); max-width: none; height: 62%; object-fit: cover; translate: -50% 0; border-radius: 30%; filter: blur(75px) saturate(1.7); opacity: 1; transition: opacity .9s; }
+  .light img + img { opacity: 0; }
+  .light { opacity: .72; }
+  .playing .light { filter: brightness(1.2) saturate(1.2); }
+
+  .tv { grid-column: 1 / -1; justify-self: center; width: 100%; margin-bottom: 1.6rem; padding: .8%; padding-bottom: 1.5%; border-radius: 16px; background: #07091a; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 40px 90px -20px rgb(4 6 20 / .8); }
+  /* The feet of a flat TV */
+  .tv::after { content: ''; position: absolute; left: 30%; right: 30%; top: 100%; height: 1.3rem; background: #07091a; clip-path: polygon(38% 0, 62% 0, 65% 70%, 100% 84%, 100% 100%, 0 100%, 0 84%, 35% 70%); }
+  .screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: linear-gradient(150deg, #27357a, #141a3c 70%); container-type: inline-size; }
+  .screen [hidden] { display: none; }
+  .browse { position: absolute; inset: 0; display: grid; grid-template-columns: 46% 1fr; grid-template-rows: auto 1fr; gap: 0 4.5cqw; padding: 5cqw; }
+  .screen p { margin: 0; max-width: none; }
+  .path { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 1em; font-size: clamp(11.5px, 2.4cqw, 24px); color: #b9c2ea; padding-bottom: 3cqw; }
+  .path span:first-child { color: #fff; font-family: var(--display); font-weight: 560; font-size: 1.55em; letter-spacing: -.02em; line-height: 1.1; }
+  #tv-list { list-style: none; margin: 0 0 0 -2.2cqw; padding: 0; }
+  #tv-list button { display: flex; justify-content: space-between; align-items: baseline; gap: .8em; width: 100%; text-align: left; font-family: inherit; font-size: clamp(11.5px, 2.55cqw, 26px); line-height: 1.25; color: #dfe4fb; background: none; border: 0; border-radius: .6em; padding: .72em .85em; cursor: pointer; }
+  #tv-list button:not(.selected):hover { background: rgb(255 255 255 / .1); }
+  #tv-list .selected { background: #fff; color: #141a3c; box-shadow: 0 .5em 1.4em rgb(5 8 30 / .4); }
+  #tv-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 520; }
+  #tv-list .info { flex: none; opacity: .72; font-variant-numeric: tabular-nums; }
+  #tv-preview { width: 100%; height: auto; border-radius: 1.4cqw; }
+  #tv-detail { margin-top: .9em; font-size: clamp(11px, 2.1cqw, 21px); line-height: 1.4; color: #b9c2ea; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .player { position: absolute; inset: 0; }
+  .player > img { width: 100%; height: 100%; object-fit: cover; animation: play 40s linear forwards; }
+  @keyframes play { to { transform: scale(1.18); } }
+  .osd { position: absolute; inset: auto 0 0; padding: 9cqw 5cqw 4cqw; background: linear-gradient(transparent, rgb(7 9 26 / .88)); font-size: clamp(11.5px, 2.3cqw, 20px); color: #dfe4fb; }
+  .osd p { display: flex; justify-content: space-between; gap: 1em; }
+  .osd .times { font-variant-numeric: tabular-nums; }
+  .osd progress { appearance: none; display: block; width: 100%; height: .4em; margin: .6em 0; border: 0; border-radius: 9px; overflow: hidden; background: rgb(255 255 255 / .28); }
+  .osd progress::-webkit-progress-bar { background: rgb(255 255 255 / .28); }
+  .osd progress::-webkit-progress-value { background: #fff; }
+  .osd progress::-moz-progress-bar { background: #fff; }
+
+  .hint { margin: 0; max-width: 15rem; font-size: 1.05rem; line-height: 1.4; color: var(--white); background: rgb(17 21 43 / .72); border-radius: 14px; padding: .8rem 1rem; }
+  .remote { justify-self: end; display: grid; grid-template-columns: repeat(3, 2.9rem); grid-template-rows: repeat(3, 2.9rem); padding: .5rem; border-radius: 50%; background: #262e57; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1), 0 20px 40px -10px rgb(4 6 20 / .6); }
+  .remote button { display: grid; place-items: center; background: none; border: 0; border-radius: 50%; color: var(--white); cursor: pointer; font-family: var(--sans); font-size: 1rem; font-weight: 620; line-height: 1; }
+  .remote button:hover { background: rgb(255 255 255 / .14); }
+  .remote button:active { background: #fff; color: var(--room); }
+  .remote svg { width: 1.3rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .remote [data-key=up] { grid-area: 1 / 2; } .remote [data-key=back] { grid-area: 2 / 1; }
+  .remote .ok, .remote .ok:hover { grid-area: 2 / 2; background: #fff; color: var(--room); }
+  .remote .ok:active { background: var(--sky); }
+  .remote [data-key=open] { grid-area: 2 / 3; } .remote [data-key=down] { grid-area: 3 / 2; }
+  .sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (min-width: 66rem) {
+    /* As large as possible, but completely visible without scrolling */
+    .set { grid-template-columns: 1fr minmax(0, clamp(40rem, (100svh - 25.5rem) * 1.72, 68rem)) 1fr; align-items: end; }
+    .tv { grid-area: 1 / 2; }
+    .hint { grid-area: 1 / 1; margin-bottom: 1.6rem; max-width: 12.5rem; }
+    .remote { grid-area: 1 / 3; justify-self: start; margin-bottom: 1.6rem; }
+  }
+</style>

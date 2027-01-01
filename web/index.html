@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1565c0">
+<title>SlimDLNA</title>
+<link rel="icon" href="/icon-48.png">
+<link rel="apple-touch-icon" href="/icon-120.png">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1><span aria-hidden="true">▶</span> SlimDLNA <span id="version"></span></h1>
+  <span id="name"></span>
+  <span id="address"></span>
+  <span id="uptime"></span>
+</header>
+
+<nav role="tablist" aria-label="Views">
+  <button role="tab" id="tab-status" aria-controls="status" aria-selected="true"><kbd>1</kbd> Status</button>
+  <button role="tab" id="tab-videos" aria-controls="videos" aria-selected="false"><kbd>2</kbd> Videos</button>
+  <button role="tab" id="tab-log" aria-controls="log" aria-selected="false"><kbd>3</kbd> Log</button>
+  <button role="tab" id="tab-help" aria-controls="help" aria-selected="false"><kbd>?</kbd> Help</button>
+</nav>
+
+<main>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+
+  <section id="status" role="tabpanel" aria-labelledby="tab-status">
+    <dl>
+      <dt>Server</dt><dd id="server">connecting...</dd>
+      <dt>Folder</dt><dd id="path"></dd>
+      <dt>Videos</dt><dd id="count"></dd>
+      <dt>Previews</dt><dd id="previews"></dd>
+      <dt>Converting</dt><dd id="converting"></dd>
+    </dl>
+    <h2>Now playing</h2>
+    <ul id="streams"></ul>
+    <h2>Devices</h2>
+    <ul id="devices"></ul>
+    <h2>Latest messages</h2>
+    <div id="latest" class="lines"></div>
+  </section>
+
+  <section id="videos" role="tabpanel" aria-labelledby="tab-videos" hidden>
+    <label>Find a video <input type="search" id="search" autocomplete="off" spellcheck="false"></label>
+    <table>
+      <thead><tr><th>Name</th><th>Length</th><th>Size</th><th>Codec</th><th>TV gets</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="no-videos" hidden>No video has this name.</p>
+  </section>
+
+  <section id="log" role="tabpanel" aria-labelledby="tab-log" hidden>
+    <div id="lines" class="lines" tabindex="0" aria-label="Log"></div>
+    <p class="tools">
+      <button id="live"></button>
+      <button id="wrap"><kbd>w</kbd> <span>Wrap long lines</span></button>
+      <button id="clear"><kbd>c</kbd> Clear</button>
+    </p>
+  </section>
+
+  <section id="help" role="tabpanel" aria-labelledby="tab-help" hidden>
+    <h2>Server</h2>
+    <dl>
+      <dt><kbd>t</kbd> Convert</dt><dd>Automatic, always or never. Try “always” if a video does not play.</dd>
+      <dt><kbd>s</kbd> Simple mode</dt><dd>Leaves out DLNA profiles. Try it if a TV shows videos as unsupported.</dd>
+      <dt><kbd>f</kbd> Folders</dt><dd>Show your folders on the TV, or one list with the newest video first.</dd>
+      <dt><kbd>r</kbd> Rescan</dt><dd>Look for new and deleted videos.</dd>
+      <dt><kbd>q</kbd> Quit</dt><dd>Stop the server. You can only start it again on the computer.</dd>
+    </dl>
+    <h2>Log</h2>
+    <dl>
+      <dt><kbd>v</kbd> <kbd>V</kbd></dt><dd>More detail, less detail.</dd>
+      <dt><kbd>w</kbd></dt><dd>Wrap or cut long lines.</dd>
+      <dt><kbd>c</kbd></dt><dd>Clear.</dd>
+    </dl>
+    <p>After a change, leave the list on the TV and open it again.</p>
+    <p>On other devices, changes need the PIN from the terminal where the server runs.</p>
+    <p class="dim">© 2025-2027 NikitaY.com, <a href="https://slimdlna.com/" rel="noreferrer">SlimDLNA.com</a></p>
+  </section>
+</main>
+
+<footer>
+  <div id="message" role="status"></div>
+  <div id="controls">
+    <button id="level"><kbd>v</kbd> Log <b></b></button>
+    <button id="convert"><kbd>t</kbd> Convert <b></b></button>
+    <button id="folders"><kbd>f</kbd> Show <b></b></button>
+    <button id="simple"><kbd>s</kbd> Simple <b></b></button>
+    <button id="rescan"><kbd>r</kbd> <b>Rescan</b></button>
+    <button id="quit"><kbd>q</kbd> <b>Quit</b></button>
+  </div>
+</footer>
+
+<dialog id="pin-dialog" aria-labelledby="pin-title">
+  <form method="dialog">
+    <h2 id="pin-title">Enter the PIN</h2>
+    <p>It is shown in the terminal where the server runs.</p>
+    <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="PIN">
+    <p id="pin-error" role="alert"></p>
+    <p class="tools"><button type="submit" class="main">Unlock</button> <button type="button" id="pin-cancel">Cancel</button></p>
+  </form>
+</dialog>
+
+<dialog id="quit-dialog" aria-labelledby="quit-title">
+  <h2 id="quit-title">Stop the server?</h2>
+  <p id="quit-text"></p>
+  <p class="tools"><button id="quit-yes" class="danger">Stop server</button> <button id="quit-no">Keep running</button></p>
+</dialog>
+</body>
+</html>
