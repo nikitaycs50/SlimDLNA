@@ -1,305 +1,205 @@
 #include "content_directory.h"
 #include "utils.h"
+#include <algorithm>
 #include <iostream>
 #include <sstream>
 
-ContentDirectory::ContentDirectory(MediaLibrary* library)
-    : library_(library) {}
+static const char* const SERVICE = "ContentDirectory";
 
-std::string ContentDirectory::extractValue(const std::string& xml, const std::string& tag) {
-    std::string start_tag = "<" + tag + ">";
-    std::string end_tag = "</" + tag + ">";
+// Old LG TVs reject servers with an empty SearchCaps, so Search is implemented
+static const char* const SEARCH_CAPS = "dc:title,upnp:class";
+static const char* const SORT_CAPS = "dc:title,dc:date";
+
+ContentDirectory::ContentDirectory(const ServerState& state) : state_(state) {}
+
+soap::Reply ContentDirectory::handleAction(const std::string& action, const std::string& body,
+                                           const std::string& base_url) const {
+    if (action == "Browse") {
+        return handleBrowse(body, base_url);
+    }
+    if (action == "Search") {
+        return handleSearch(body, base_url);
+    }
+    if (action == "GetSearchCapabilities") {
+        return soap::success(SERVICE, action, std::string("<SearchCaps>") + SEARCH_CAPS + "</SearchCaps>");
+    }
+    if (action == "GetSortCapabilities") {
+        return soap::success(SERVICE, action, std::string("<SortCaps>") + SORT_CAPS + "</SortCaps>");
+    }
+    if (action == "GetSystemUpdateID") {
+        return soap::success(SERVICE, action, "<Id>" + std::to_string(state_.updateId()) + "</Id>");
+    }
+    if (action == "X_GetFeatureList") {
+        // Samsung extension: tells the TV which container holds the videos
+        return soap::success(SERVICE, action, "<FeatureList>" + utils::escapeXml(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            "<Features xmlns=\"urn:schemas-upnp-org:av:avs\" "
+            "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" "
+            "xsi:schemaLocation=\"urn:schemas-upnp-org:av:avs http://www.upnp.org/schemas/av/avs.xsd\">"
+            "<Feature name=\"samsung.com_BASICVIEW\" version=\"1\">"
+            "<container id=\"0\" type=\"object.item.videoItem\"/>"
+            "</Feature></Features>") + "</FeatureList>");
+    }
     
-    size_t start = xml.find(start_tag);
-    if (start == std::string::npos) return "";
-    
-    start += start_tag.length();
-    size_t end = xml.find(end_tag, start);
-    if (end == std::string::npos) return "";
-    
-    return xml.substr(start, end - start);
+    if (utils::verboseLevel >= 1) {
+        utils::Log() << utils::colors::YELLOW << "  ⚠ Unsupported ContentDirectory action: " << action
+                  << utils::colors::RESET << std::endl;
+    }
+    return soap::fault(401, "Invalid Action");
 }
 
-std::string ContentDirectory::handleBrowse(const std::string& objectId,
-                                          const std::string& browseFlag,
-                                          const std::string& /*filter*/,
-                                          int startingIndex,
-                                          int requestedCount,
-                                          int& numberReturned,
-                                          int& totalMatches) {
+std::string ContentDirectory::videoXml(const MediaLibrary& library, const VideoFile& video,
+                                       const std::string& base_url) const {
+    DeliveryOptions options = state_.options();
+    return video.toDIDL(options.folders ? library.getFolderOf(video).id : 0, base_url, options, state_.hasThumbnails());
+}
+
+std::string ContentDirectory::folderXml(const MediaLibrary& library, const Folder& folder,
+                                        const std::string& base_url) const {
+    DeliveryOptions options = state_.options();
+    size_t children = options.folders ? folder.folders.size() + folder.videos.size() : library.size();
+    std::string xml = "<container id=\"" + std::to_string(folder.id) + "\" parentID=\"" +
+        (folder.id == 0 ? "-1" : std::to_string(folder.parent_id)) + "\" restricted=\"1\" searchable=\"1\" childCount=\"" +
+        std::to_string(children) + "\"><dc:title>" + (folder.id == 0 ? "Root" : utils::escapeXml(folder.name)) +
+        "</dc:title><upnp:class>object.container.storageFolder</upnp:class>";
+    
+    // Show the first video in the folder or its subfolders as the folder picture
+    if (folder.id != 0 && state_.hasThumbnails()) {
+        const Folder* source = &folder;
+        while (source->videos.empty()) source = library.getFolderById(source->folders.front());
+        xml += std::string("<upnp:albumArtURI") + (options.simple_mode ? "" : " dlna:profileID=\"JPEG_SM\"") + ">" +
+               base_url + "/thumb/" + std::to_string(source->videos.front()) + ".jpg</upnp:albumArtURI>";
+    }
+    return xml + "<upnp:storageUsed>-1</upnp:storageUsed><upnp:writeStatus>NOT_WRITABLE</upnp:writeStatus></container>";
+}
+
+soap::Reply ContentDirectory::handleBrowse(const std::string& body, const std::string& base_url) const {
+    std::string object_id = soap::argument(body, "ObjectID");
+    auto library = state_.library();
+    
+    uint64_t id = 0;
+    if (!object_id.empty() && !utils::parseUInt(object_id, id)) {
+        return soap::fault(701, "No such object");
+    }
+    const Folder* folder = library->getFolderById(id);
+    const VideoFile* video = library->getVideoById(id);
+    if (!folder && !video) {
+        return soap::fault(701, "No such object");
+    }
+    
+    if (soap::argument(body, "BrowseFlag") == "BrowseMetadata") {
+        return listReply("Browse", folder ? folderXml(*library, *folder, base_url) : videoXml(*library, *video, base_url), 1, 1);
+    }
+    if (video) {
+        return listReply("Browse", "", 0, 0); // A video has no children
+    }
+    
+    std::vector<const Folder*> folders;
+    std::vector<const VideoFile*> videos;
+    if (state_.options().folders) {
+        for (uint32_t child : folder->folders) folders.push_back(library->getFolderById(child));
+        for (uint32_t child : folder->videos) videos.push_back(library->getVideoById(child));
+    } else {
+        // One list with the most recent video first, for TVs that have trouble with folders
+        for (const auto& entry : library->getVideos()) videos.push_back(&entry);
+    }
+    return list("Browse", *library, folders, std::move(videos), body, base_url);
+}
+
+soap::Reply ContentDirectory::handleSearch(const std::string& body, const std::string& base_url) const {
+    std::string criteria = utils::toLower(soap::argument(body, "SearchCriteria"));
+    auto library = state_.library();
+    
+    // Search includes all subfolders
+    uint64_t container = 0;
+    utils::parseUInt(soap::argument(body, "ContainerID"), container);
+    const Folder* folder = library->getFolderById(container);
+    if (!folder) {
+        return soap::fault(710, "No such container");
+    }
+    std::string prefix = folder->id == 0 ? "" : folder->path + "/";
+    
+    // TVs search by class ("all videos", "all music"), sometimes also by title.
+    // That is all we support, not the complete UPnP search grammar.
+    bool wants_videos = criteria.find("upnp:class") == std::string::npos ||
+                        criteria.find("object.item.videoitem") != std::string::npos ||
+                        criteria.find("\"object.item\"") != std::string::npos;
+    
+    std::string title;
+    size_t pos = criteria.find("dc:title contains \"");
+    if (pos != std::string::npos) {
+        pos += 19;
+        title = criteria.substr(pos, criteria.find('"', pos) - pos);
+    }
+    
+    std::vector<const VideoFile*> videos;
+    for (const auto& video : library->getVideos()) {
+        if (wants_videos && (video.folder + "/").compare(0, prefix.size(), prefix) == 0 &&
+            utils::toLower(video.filename).find(title) != std::string::npos) {
+            videos.push_back(&video);
+        }
+    }
+    return list("Search", *library, {}, std::move(videos), body, base_url);
+}
+
+soap::Reply ContentDirectory::list(const std::string& action, const MediaLibrary& library,
+                                   const std::vector<const Folder*>& folders, std::vector<const VideoFile*> videos,
+                                   const std::string& body, const std::string& base_url) const {
+    // Only the first supported key counts, e.g. "+dc:title,-dc:date"
+    std::istringstream keys(soap::argument(body, "SortCriteria"));
+    std::string key;
+    while (std::getline(keys, key, ',')) {
+        key = utils::trim(key);
+        bool descending = !key.empty() && key[0] == '-';
+        if (!key.empty() && (key[0] == '-' || key[0] == '+')) key.erase(0, 1);
+        if (key != "dc:title" && key != "dc:date") continue;
+        
+        std::stable_sort(videos.begin(), videos.end(), [&](const VideoFile* a, const VideoFile* b) {
+            if (descending) std::swap(a, b);
+            return key == "dc:date" ? a->mtime < b->mtime : utils::naturalLess(a->filename, b->filename);
+        });
+        break;
+    }
+    
+    // RequestedCount 0 means "everything", and so does any number that is too
+    // large: TVs commonly send 4294967295
+    uint64_t start = 0;
+    uint64_t count = 0;
+    std::string start_str = soap::argument(body, "StartingIndex");
+    if (!start_str.empty() && !utils::parseUInt(start_str, start)) {
+        return soap::fault(402, "Invalid Args");
+    }
+    if (!utils::parseUInt(soap::argument(body, "RequestedCount"), count)) count = 0;
+    
+    uint64_t total = folders.size() + videos.size();
+    start = std::min(start, total);
+    if (count == 0 || count > total - start) count = total - start;
+    
+    std::string items;
+    for (uint64_t i = start; i < start + count; ++i) {
+        items += i < folders.size() ? folderXml(library, *folders[i], base_url)
+                                    : videoXml(library, *videos[i - folders.size()], base_url);
+    }
+    return listReply(action, items, count, total);
+}
+
+soap::Reply ContentDirectory::listReply(const std::string& action, const std::string& items, size_t returned,
+                                        size_t total) const {
     if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::CYAN << "  📂 Browse: ObjectID=\"" << objectId 
-                  << "\", Flag=\"" << browseFlag
-                  << "\", Start=" << startingIndex 
-                  << ", Count=" << requestedCount << utils::colors::RESET << std::endl;
+        utils::Log() << utils::colors::GREEN << "  ✓ " << action << ": returning " << returned << " of " << total
+                  << utils::colors::RESET << std::endl;
     }
     
-    std::ostringstream didl;
+    // The DLNA namespace is required by older LG TVs
+    std::string didl =
+        "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
+        "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+        "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+        "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">" + items + "</DIDL-Lite>";
     
-    // Handle BrowseMetadata vs BrowseDirectChildren (Plex compatibility)
-    bool isMetadata = (browseFlag == "BrowseMetadata");
-    
-    // Handle root container (ObjectID = "0")
-    if (objectId == "0" || objectId.empty()) {
-        // Include DLNA namespace for older LG TVs (critical!)
-        didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
-             << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
-             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n";
-        
-        if (isMetadata) {
-            // BrowseMetadata: Return metadata about the root itself
-            totalMatches = 1;
-            numberReturned = 1;
-            didl << "  <container id=\"0\" parentID=\"-1\" restricted=\"1\" searchable=\"1\">\n"
-                 << "    <dc:title>Root</dc:title>\n"
-                 << "    <upnp:class>object.container</upnp:class>\n"
-                 << "    <upnp:childCount>1</upnp:childCount>\n"
-                 << "  </container>\n";
-        } else {
-            // BrowseDirectChildren: Return child containers (Plex-style hierarchy)
-            totalMatches = 1;
-            numberReturned = 1;
-            didl << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
-                 << "    <dc:title>All Videos</dc:title>\n"
-                 << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
-                 << "    <upnp:writeStatus>NOT_WRITABLE</upnp:writeStatus>\n"
-                 << "    <upnp:storageUsed>-1</upnp:storageUsed>\n"
-                 << "    <upnp:childCount>" << library_->size() << "</upnp:childCount>\n"
-                 << "  </container>\n";
-        }
-        
-        didl << "</DIDL-Lite>";
-        
-        if (utils::verboseLevel >= 2) {
-            std::cout << utils::colors::GREEN << "  ✓ Returning root "
-                      << (isMetadata ? "metadata" : "container (1 folder with " + std::to_string(library_->size()) + " videos)") 
-                      << utils::colors::RESET << std::endl;
-        }
-    }
-    // Handle video list (ObjectID = "1")  
-    else if (objectId == "1") {
-        didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
-             << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
-             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n";
-        
-        if (isMetadata) {
-            // BrowseMetadata: Return metadata about the "All Videos" container
-            totalMatches = 1;
-            numberReturned = 1;
-            didl << "  <container id=\"1\" parentID=\"0\" restricted=\"1\" searchable=\"0\">\n"
-                 << "    <dc:title>All Videos</dc:title>\n"
-                 << "    <upnp:class>object.container.storageFolder</upnp:class>\n"
-                 << "    <upnp:writeStatus>NOT_WRITABLE</upnp:writeStatus>\n"
-                 << "    <upnp:storageUsed>-1</upnp:storageUsed>\n"
-                 << "    <upnp:childCount>" << library_->size() << "</upnp:childCount>\n"
-                 << "  </container>\n";
-        } else {
-            // BrowseDirectChildren: Return actual video items
-            std::string videoList = library_->generateBrowseResponse(startingIndex, requestedCount, totalMatches);
-            // Extract just the items (skip the outer DIDL-Lite tags from library response)
-            size_t start = videoList.find("<item");
-            size_t end = videoList.rfind("</item>");
-            if (start != std::string::npos && end != std::string::npos) {
-                didl << videoList.substr(start, end - start + 7); // +7 for "</item>"
-            }
-            
-            // Calculate number returned
-            int endIdx = startingIndex + requestedCount;
-            if (requestedCount == 0 || endIdx > totalMatches) {
-                endIdx = totalMatches;
-            }
-            numberReturned = endIdx - startingIndex;
-        }
-        
-        didl << "</DIDL-Lite>";
-        
-        if (utils::verboseLevel >= 3) {
-            std::cout << utils::colors::GREEN << "  ✓ Returning " 
-                      << (isMetadata ? "container metadata" : std::to_string(numberReturned) + " videos (of " + std::to_string(totalMatches) + " total)")
-                      << utils::colors::RESET << std::endl;
-        }
-    }
-    // Unknown ObjectID
-    else {
-        totalMatches = 0;
-        numberReturned = 0;
-        didl << "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" "
-             << "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-             << "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
-             << "xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">\n"
-             << "</DIDL-Lite>";
-        
-        if (utils::verboseLevel >= 1) {
-            std::cout << utils::colors::YELLOW << "  ⚠ Unknown ObjectID: " << objectId << utils::colors::RESET << std::endl;
-        }
-    }
-    
-    return didl.str();
+    return soap::success(SERVICE, action,
+        "<Result>" + utils::escapeXml(didl) + "</Result>"
+        "<NumberReturned>" + std::to_string(returned) + "</NumberReturned>"
+        "<TotalMatches>" + std::to_string(total) + "</TotalMatches>"
+        "<UpdateID>" + std::to_string(state_.updateId()) + "</UpdateID>");
 }
-
-std::string ContentDirectory::generateSOAPResponse(const std::string& action,
-                                                   const std::string& result,
-                                                   int numberReturned,
-                                                   int totalMatches) {
-    // Escape the DIDL-Lite XML for inclusion in SOAP
-    std::string escaped_result = utils::escapeXml(result);
-    
-    std::ostringstream soap;
-    soap << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
-         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
-         << "  <s:Body>\n"
-         << "    <u:" << action << "Response xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
-         << "      <Result>" << escaped_result << "</Result>\n"
-         << "      <NumberReturned>" << numberReturned << "</NumberReturned>\n"
-         << "      <TotalMatches>" << totalMatches << "</TotalMatches>\n"
-         << "      <UpdateID>0</UpdateID>\n"
-         << "    </u:" << action << "Response>\n"
-         << "  </s:Body>\n"
-         << "</s:Envelope>";
-    
-    return soap.str();
-}
-
-std::string ContentDirectory::handleSOAPRequest(const std::string& soapAction, const std::string& body) {
-    if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::GREY << "  🔧 SOAP: " << soapAction << utils::colors::RESET << std::endl;
-    }
-    
-    // Verbose: Print SOAP request body
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "  📥 SOAP Request Body:" << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::GREY << body << utils::colors::RESET << std::endl;
-    }
-    
-    // Check if it's a Browse action
-    if (soapAction.find("Browse") != std::string::npos) {
-        // Extract parameters from SOAP body
-        std::string objectId = extractValue(body, "ObjectID");
-        std::string browseFlag = extractValue(body, "BrowseFlag");
-        std::string filter = extractValue(body, "Filter");
-        
-        std::string startingIndexStr = extractValue(body, "StartingIndex");
-        std::string requestedCountStr = extractValue(body, "RequestedCount");
-        
-        int startingIndex = startingIndexStr.empty() ? 0 : std::stoi(startingIndexStr);
-        int requestedCount = requestedCountStr.empty() ? 0 : std::stoi(requestedCountStr);
-        
-        int numberReturned = 0;
-        int totalMatches = 0;
-        
-        std::string result = handleBrowse(objectId, browseFlag, filter,
-                                         startingIndex, requestedCount,
-                                         numberReturned, totalMatches);
-        
-        std::string response = generateSOAPResponse("Browse", result, numberReturned, totalMatches);
-        
-        // Verbose: Print SOAP response
-        if (utils::verboseLevel >= 3) {
-            std::cout << utils::colors::BLUE << "  📤 SOAP Response:" << utils::colors::RESET << std::endl;
-            std::cout << utils::colors::GREY << response << utils::colors::RESET << std::endl;
-        }
-        
-        return response;
-    }
-    // Handle GetSearchCapabilities
-    else if (soapAction.find("GetSearchCapabilities") != std::string::npos) {
-        return handleGetSearchCapabilities();
-    }
-    // Handle GetSortCapabilities
-    else if (soapAction.find("GetSortCapabilities") != std::string::npos) {
-        return handleGetSortCapabilities();
-    }
-    // Handle GetSystemUpdateID
-    else if (soapAction.find("GetSystemUpdateID") != std::string::npos) {
-        return handleGetSystemUpdateID();
-    }
-    
-    // Default empty response for unknown actions
-    std::cout << utils::colors::YELLOW << "  ⚠ Unknown SOAP action: " << soapAction << utils::colors::RESET << std::endl;
-    return "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body></s:Body></s:Envelope>";
-}
-
-std::string ContentDirectory::handleGetSearchCapabilities() {
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::CYAN << "  → GetSearchCapabilities" << utils::colors::RESET << std::endl;
-    }
-    
-    std::ostringstream soap;
-    soap << "<?xml version=\"1.0\"?>\n"
-         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
-         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
-         << "  <s:Body>\n"
-         << "    <u:GetSearchCapabilitiesResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
-         << "      <SearchCaps></SearchCaps>\n"
-         << "    </u:GetSearchCapabilitiesResponse>\n"
-         << "  </s:Body>\n"
-         << "</s:Envelope>";
-    
-    std::string result = soap.str();
-    
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "  📤 GetSearchCapabilities Response:" << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::GREY << result << utils::colors::RESET << std::endl;
-    }
-    
-    return result;
-}
-
-std::string ContentDirectory::handleGetSortCapabilities() {
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::CYAN << "  → GetSortCapabilities" << utils::colors::RESET << std::endl;
-    }
-    
-    // Plex-style sort capabilities for older TV compatibility
-    std::string sortCaps = "dc:title,dc:date,upnp:class,upnp:originalTrackNumber";
-    
-    std::ostringstream soap;
-    soap << "<?xml version=\"1.0\"?>\n"
-         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
-         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
-         << "  <s:Body>\n"
-         << "    <u:GetSortCapabilitiesResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
-         << "      <SortCaps>" << sortCaps << "</SortCaps>\n"
-         << "    </u:GetSortCapabilitiesResponse>\n"
-         << "  </s:Body>\n"
-         << "</s:Envelope>";
-    
-    std::string result = soap.str();
-    
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "  📤 GetSortCapabilities Response:" << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::GREY << result << utils::colors::RESET << std::endl;
-    }
-    
-    return result;
-}
-
-std::string ContentDirectory::handleGetSystemUpdateID() {
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::CYAN << "  → GetSystemUpdateID" << utils::colors::RESET << std::endl;
-    }
-    
-    std::ostringstream soap;
-    soap << "<?xml version=\"1.0\"?>\n"
-         << "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
-         << "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\n"
-         << "  <s:Body>\n"
-         << "    <u:GetSystemUpdateIDResponse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">\n"
-         << "      <Id>0</Id>\n"
-         << "    </u:GetSystemUpdateIDResponse>\n"
-         << "  </s:Body>\n"
-         << "</s:Envelope>";
-    
-    std::string result = soap.str();
-    
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "  📤 GetSystemUpdateID Response:" << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::GREY << result << utils::colors::RESET << std::endl;
-    }
-    
-    return result;
-}
-

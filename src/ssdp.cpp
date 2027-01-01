@@ -2,7 +2,10 @@
 #include "utils.h"
 #include <iostream>
 #include <sstream>
+#include <cerrno>
 #include <cstring>
+#include <fcntl.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -26,21 +29,22 @@ bool SSDPResponder::start() {
     // Create UDP socket
     sock_ = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock_ < 0) {
-        std::cerr << utils::colors::RED << "✗ Failed to create SSDP socket" << utils::colors::RESET << std::endl;
+        utils::Log(std::cerr) << utils::colors::RED << "✗ Failed to create SSDP socket" << utils::colors::RESET << std::endl;
         return false;
     }
     
     // Allow multiple sockets to use the same PORT number
     int reuse = 1;
     if (setsockopt(sock_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0) {
-        std::cerr << utils::colors::RED << "✗ Failed to set SO_REUSEADDR" << utils::colors::RESET << std::endl;
+        utils::Log(std::cerr) << utils::colors::RED << "✗ Failed to set SO_REUSEADDR" << utils::colors::RESET << std::endl;
         close(sock_);
+        sock_ = -1;
         return false;
     }
     
     #ifdef SO_REUSEPORT
     if (setsockopt(sock_, SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse)) < 0) {
-        std::cerr << utils::colors::RED << "✗ Failed to set SO_REUSEPORT" << utils::colors::RESET << std::endl;
+        utils::Log(std::cerr) << utils::colors::RED << "✗ Failed to set SO_REUSEPORT" << utils::colors::RESET << std::endl;
     }
     #endif
     
@@ -52,30 +56,39 @@ bool SSDPResponder::start() {
     addr.sin_port = htons(SSDP_PORT);
     
     if (bind(sock_, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-        std::cerr << utils::colors::RED << "✗ Failed to bind SSDP socket to port " << SSDP_PORT << utils::colors::RESET << std::endl;
+        utils::Log(std::cerr) << utils::colors::RED << "✗ Failed to bind SSDP socket to port " << SSDP_PORT << utils::colors::RESET << std::endl;
         close(sock_);
+        sock_ = -1;
         return false;
     }
     
     // Join multicast group
+    // Name the interface explicitly: with INADDR_ANY the system may choose a VPN
     struct ip_mreq mreq;
     mreq.imr_multiaddr.s_addr = inet_addr(SSDP_MULTICAST_ADDR);
-    mreq.imr_interface.s_addr = INADDR_ANY;
+    mreq.imr_interface.s_addr = inet_addr(local_ip_.c_str());
     
     if (setsockopt(sock_, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) < 0) {
-        std::cerr << utils::colors::RED << "✗ Failed to join multicast group" << utils::colors::RESET << std::endl;
+        utils::Log(std::cerr) << utils::colors::RED << "✗ Failed to join multicast group" << utils::colors::RESET << std::endl;
         close(sock_);
+        sock_ = -1;
         return false;
     }
+    
+    unsigned char ttl = 4; // Recommended by UPnP
+    setsockopt(sock_, IPPROTO_IP, IP_MULTICAST_IF, &mreq.imr_interface, sizeof(mreq.imr_interface));
+    setsockopt(sock_, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
+    fcntl(sock_, F_SETFD, FD_CLOEXEC);
+    
+    // Set socket timeout to allow checking running_ flag
+    struct timeval tv = {1, 0};
+    setsockopt(sock_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     
     running_ = true;
     thread_ = std::thread(&SSDPResponder::run, this);
     notify_thread_ = std::thread(&SSDPResponder::notifyLoop, this);
     
-    std::cout << utils::colors::GREEN << "✓ SSDP responder started on " << SSDP_MULTICAST_ADDR << ":" << SSDP_PORT << utils::colors::RESET << std::endl;
-    
-    // Send initial NOTIFY announcement
-    sendNotify();
+    utils::Log() << utils::colors::GREEN << "✓ SSDP responder started on " << SSDP_MULTICAST_ADDR << ":" << SSDP_PORT << utils::colors::RESET << std::endl;
     
     return true;
 }
@@ -83,11 +96,6 @@ bool SSDPResponder::start() {
 void SSDPResponder::stop() {
     if (running_) {
         running_ = false;
-        
-        if (sock_ >= 0) {
-            close(sock_);
-            sock_ = -1;
-        }
         
         if (thread_.joinable()) {
             thread_.join();
@@ -97,12 +105,29 @@ void SSDPResponder::stop() {
             notify_thread_.join();
         }
         
-        std::cout << utils::colors::GREY << "  SSDP responder stopped" << utils::colors::RESET << std::endl;
+        // Tell TVs that the server is gone, so it disappears from their lists
+        sendNotify("ssdp:byebye");
+        close(sock_);
+        sock_ = -1;
+        
+        utils::Log() << utils::colors::GREY << "  SSDP responder stopped" << utils::colors::RESET << std::endl;
     }
 }
 
 bool SSDPResponder::isRunning() const {
     return running_;
+}
+
+std::vector<std::pair<std::string, std::string>> SSDPResponder::targets() const {
+    std::string device = "uuid:" + uuid_;
+    std::vector<std::pair<std::string, std::string>> result = {{device, device}};
+    for (const char* target : {"upnp:rootdevice",
+                               "urn:schemas-upnp-org:device:MediaServer:1",
+                               "urn:schemas-upnp-org:service:ContentDirectory:1",
+                               "urn:schemas-upnp-org:service:ConnectionManager:1"}) {
+        result.push_back({target, device + "::" + target});
+    }
+    return result;
 }
 
 void SSDPResponder::run() {
@@ -112,144 +137,100 @@ void SSDPResponder::run() {
         struct sockaddr_in from_addr;
         socklen_t from_len = sizeof(from_addr);
         
-        // Set socket timeout to allow checking running_ flag
-        struct timeval tv;
-        tv.tv_sec = 1;
-        tv.tv_usec = 0;
-        setsockopt(sock_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        
-        ssize_t len = recvfrom(sock_, buffer, sizeof(buffer) - 1, 0,
+        ssize_t len = recvfrom(sock_, buffer, sizeof(buffer), 0,
                               (struct sockaddr*)&from_addr, &from_len);
         
         if (len > 0) {
-            buffer[len] = '\0';
-            std::string message(buffer);
-            
-            // Check if it's an M-SEARCH request
-            if (message.find("M-SEARCH") != std::string::npos) {
+            std::string message(buffer, len);
+            if (message.compare(0, 8, "M-SEARCH") == 0) {
                 handleMSearch(message, from_addr);
             }
+        } else if (len < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            usleep(200000); // Do not spin if the network goes down
         }
     }
 }
 
-void SSDPResponder::handleMSearch(const std::string& message, struct sockaddr_in& from_addr) {
-    char from_ip[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, INET_ADDRSTRLEN);
-    
-    // Verbose: Print full M-SEARCH message (only at max verbosity)
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "  📥 Full M-SEARCH from " << from_ip << ":" << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::GREY << message << utils::colors::RESET << std::endl;
-    }
-    
-    // Parse ST (Search Target) header - look for "ST: " (with space after colon)
-    std::string st;
-    size_t st_pos = message.find("ST: ");
-    if (st_pos == std::string::npos) {
-        st_pos = message.find("st: ");
-    }
-    if (st_pos == std::string::npos) {
-        st_pos = message.find("ST:");
-        if (st_pos != std::string::npos) st_pos += 3;
-    } else {
-        st_pos += 4; // Skip "ST: "
-    }
-    
-    if (st_pos != std::string::npos && st_pos < message.length()) {
-        size_t end = message.find_first_of("\r\n", st_pos);
-        if (end != std::string::npos) {
-            st = message.substr(st_pos, end - st_pos);
-            // Trim whitespace
-            size_t first = st.find_first_not_of(" \t");
-            size_t last = st.find_last_not_of(" \t");
-            if (first != std::string::npos && last != std::string::npos) {
-                st = st.substr(first, last - first + 1);
-            }
+// Get a header from an SSDP message. Compares complete header names: a search
+// for "ST:" alone would also find the end of "HOST:"
+static std::string findHeader(const std::string& message, const std::string& name) {
+    std::istringstream lines(message);
+    std::string line;
+    while (std::getline(lines, line)) {
+        size_t colon = line.find(':');
+        if (colon != std::string::npos && utils::toLower(utils::trim(line.substr(0, colon))) == name) {
+            return utils::trim(line.substr(colon + 1));
         }
     }
-    
-    if (st.empty()) {
-        st = "unknown";
-    }
+    return "";
+}
+
+void SSDPResponder::handleMSearch(const std::string& message, const struct sockaddr_in& from_addr) {
+    std::string st = findHeader(message, "st");
     
     if (utils::verboseLevel >= 2) {
-        std::cout << utils::colors::GREY << "  📡 M-SEARCH from " << from_ip << " (" << st << ")" << utils::colors::RESET << std::endl;
+        char from_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, INET_ADDRSTRLEN);
+        utils::Log() << utils::colors::GREY << "  📡 M-SEARCH from " << from_ip << " (" << st << ")" << utils::colors::RESET << std::endl;
+        if (utils::verboseLevel >= 3) {
+            utils::Log() << utils::colors::GREY << message << utils::colors::RESET << std::endl;
+        }
     }
     
-    // Respond to relevant search targets
-    if (st == "ssdp:all" || st == "upnp:rootdevice" || 
-        st == "urn:schemas-upnp-org:device:MediaServer:1" ||
-        st == "urn:schemas-upnp-org:service:ContentDirectory:1" ||
-        st == "urn:schemas-upnp-org:service:ConnectionManager:1") {
-        sendResponse(st, from_addr);
+    // "ssdp:all" gets one response for each target
+    for (const auto& target : targets()) {
+        if (st == "ssdp:all" || st == target.first) {
+            sendResponse(target.first, target.second, from_addr);
+        }
     }
 }
 
-void SSDPResponder::sendResponse(const std::string& st, struct sockaddr_in& to_addr) {
-    std::string location = "http://" + local_ip_ + ":" + std::to_string(http_port_) + "/description.xml";
+void SSDPResponder::sendResponse(const std::string& st, const std::string& usn, const struct sockaddr_in& to_addr) {
+    // Use the address on the same network as the device that is asking
+    std::string location = "http://" + utils::getLocalIPFor(to_addr, local_ip_) + ":" + std::to_string(http_port_) + "/description.xml";
     
-    // Build SSDP response with consistent UUID
     std::ostringstream response;
     response << "HTTP/1.1 200 OK\r\n"
              << "CACHE-CONTROL: max-age=1800\r\n"
+             << "DATE: " << utils::getHttpDate() << "\r\n"
              << "EXT:\r\n"
              << "LOCATION: " << location << "\r\n"
-             << "SERVER: macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0\r\n"
+             << "SERVER: " << utils::getServerString() << "\r\n"
              << "ST: " << st << "\r\n"
-             << "USN: uuid:" << uuid_ << "::" << st << "\r\n"
-             << "DATE: " << utils::getHttpDate() << "\r\n"
+             << "USN: " << usn << "\r\n"
+             << "CONTENT-LENGTH: 0\r\n"
              << "\r\n";
     
     std::string response_str = response.str();
-    
-    // Send response
     sendto(sock_, response_str.c_str(), response_str.length(), 0,
-           (struct sockaddr*)&to_addr, sizeof(to_addr));
+           (const struct sockaddr*)&to_addr, sizeof(to_addr));
     
-    if (utils::verboseLevel >= 2) {
-        char to_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &to_addr.sin_addr, to_ip, INET_ADDRSTRLEN);
-        std::cout << utils::colors::GREY << "  📤 SSDP response to " << to_ip << utils::colors::RESET << std::endl;
-    }
-    
-    // Verbose: Print full SSDP response
     if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::BLUE << "  📤 Full SSDP Response:" << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::GREY << response_str << utils::colors::RESET << std::endl;
+        utils::Log() << utils::colors::BLUE << "  📤 SSDP response:" << utils::colors::RESET << std::endl;
+        utils::Log() << utils::colors::GREY << response_str << utils::colors::RESET << std::endl;
     }
 }
 
 void SSDPResponder::notifyLoop() {
-    // Send periodic NOTIFY announcements every 30 seconds
+    // Clear what TVs may remember from a run that ended without a goodbye, then
+    // announce twice because UDP packets can get lost
+    sendNotify("ssdp:byebye");
+    usleep(200000);
+    sendNotify("ssdp:alive");
+    
+    // Repeat after 1 second and then every 30 seconds.
     // Use short sleeps to allow quick shutdown
-    int sleep_counter = 0;
+    int seconds = 0;
     while (running_) {
-        sleep(1);  // Sleep 1 second at a time
-        sleep_counter++;
-        
-        if (sleep_counter >= 30) {
-            if (running_) {
-                sendNotify();
-            }
-            sleep_counter = 0;
+        sleep(1);
+        if (running_ && seconds++ % 30 == 0) {
+            sendNotify("ssdp:alive");
         }
     }
 }
 
-void SSDPResponder::sendNotify() {
-    if (sock_ < 0) return;
-    
+void SSDPResponder::sendNotify(const std::string& type) {
     std::string location = "http://" + local_ip_ + ":" + std::to_string(http_port_) + "/description.xml";
-    
-    // Device types to announce
-    std::vector<std::string> notify_types = {
-        "upnp:rootdevice",
-        "uuid:" + uuid_,
-        "urn:schemas-upnp-org:device:MediaServer:1",
-        "urn:schemas-upnp-org:service:ContentDirectory:1",
-        "urn:schemas-upnp-org:service:ConnectionManager:1"
-    };
     
     struct sockaddr_in notify_addr;
     memset(&notify_addr, 0, sizeof(notify_addr));
@@ -257,30 +238,30 @@ void SSDPResponder::sendNotify() {
     notify_addr.sin_addr.s_addr = inet_addr(SSDP_MULTICAST_ADDR);
     notify_addr.sin_port = htons(SSDP_PORT);
     
-    for (const auto& nt : notify_types) {
+    for (const auto& target : targets()) {
         std::ostringstream notify;
         notify << "NOTIFY * HTTP/1.1\r\n"
-               << "HOST: " << SSDP_MULTICAST_ADDR << ":" << SSDP_PORT << "\r\n"
-               << "CACHE-CONTROL: max-age=1800\r\n"
-               << "LOCATION: " << location << "\r\n"
-               << "NT: " << nt << "\r\n"
-               << "NTS: ssdp:alive\r\n"
-               << "SERVER: macOS/24.6.0 UPnP/1.0 DLNADOC/1.50 SlimDLNA/1.0\r\n"
-               << "USN: uuid:" << uuid_ << "::" << nt << "\r\n"
+               << "HOST: " << SSDP_MULTICAST_ADDR << ":" << SSDP_PORT << "\r\n";
+        if (type == "ssdp:alive") {
+            notify << "CACHE-CONTROL: max-age=1800\r\n"
+                   << "LOCATION: " << location << "\r\n"
+                   << "SERVER: " << utils::getServerString() << "\r\n";
+        }
+        notify << "NT: " << target.first << "\r\n"
+               << "NTS: " << type << "\r\n"
+               << "USN: " << target.second << "\r\n"
                << "\r\n";
         
         std::string notify_str = notify.str();
         sendto(sock_, notify_str.c_str(), notify_str.length(), 0,
                (struct sockaddr*)&notify_addr, sizeof(notify_addr));
         
-        if (utils::verboseLevel >= 2) {
-            std::cout << utils::colors::GREY << "  📢 NOTIFY: " << nt << utils::colors::RESET << std::endl;
-        }
-        
         if (utils::verboseLevel >= 3) {
-            std::cout << utils::colors::BLUE << "  📢 Full NOTIFY:" << utils::colors::RESET << std::endl;
-            std::cout << utils::colors::GREY << notify_str << utils::colors::RESET << std::endl;
+            utils::Log() << utils::colors::GREY << notify_str << utils::colors::RESET << std::endl;
         }
     }
+    
+    if (utils::verboseLevel >= 2) {
+        utils::Log() << utils::colors::GREY << "  📢 NOTIFY " << type << utils::colors::RESET << std::endl;
+    }
 }
-

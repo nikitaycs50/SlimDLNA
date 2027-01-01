@@ -58,6 +58,8 @@ cd build
 
 # Run CMake
 echo "Configuring with CMake..."
+# The cache contains library paths that are wrong after a "brew upgrade"
+rm -f CMakeCache.txt
 cmake ..
 
 echo ""
@@ -72,10 +74,9 @@ echo ""
 echo "Binary location: $(pwd)/slimdlna"
 echo ""
 echo "To run the server:"
-echo "  cd build"
-echo "  ./slimdlna"
+echo "  ./build/slimdlna ~/Movies"
 echo ""
 echo "Or install system-wide:"
-echo "  sudo make install"
+echo "  cd build && sudo make install"
 echo ""
 

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>SlimDLNA: stream your Mac's videos to any TV, even an old one</title>
+  <rect width="1280" height="640" fill="#0f1c2e"/>
+
+  <!-- Name -->
+  <rect x="88" y="132" width="104" height="104" rx="24" fill="#1e88e5"/>
+  <path d="M124 158 L168 184 L124 210 Z" fill="#fff"/>
+  <text x="86" y="330" font-size="88" font-weight="700" letter-spacing="-2" fill="#fff">SlimDLNA</text>
+  <text font-size="31" fill="#a9bdd6"><tspan x="90" y="392">Stream your Mac's videos to any TV,</tspan><tspan x="90" y="434">even an old one.</tspan></text>
+  <text x="90" y="506" font-size="22" fill="#64b5f6" font-family="Menlo, Consolas, monospace">$ slimdlna ~/Movies</text>
+
+  <!-- TV -->
+  <rect x="676" y="128" width="520" height="332" rx="16" fill="#050a12" stroke="#33475f" stroke-width="4"/>
+  <rect x="694" y="146" width="484" height="296" rx="4" fill="#15304f"/>
+  <path d="M820 464 L800 508 M1052 464 L1072 508" stroke="#33475f" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- What the TV shows -->
+  <text x="722" y="192" font-size="22" font-weight="700" fill="#fff">SlimDLNA</text>
+  <text x="1150" y="192" font-size="18" fill="#a9bdd6" text-anchor="end">3 videos</text>
+  <g font-size="20">
+    <rect x="710" y="214" width="452" height="60" rx="6" fill="#1e88e5"/>
+    <path d="M730 232 L752 244 L730 256 Z" fill="#fff"/>
+    <text x="770" y="251" fill="#fff" font-weight="700">Summer holiday.mp4</text>
+    <text x="1146" y="251" fill="#fff" text-anchor="end">0:42:10</text>
+    <path d="M730 304 L752 316 L730 328 Z" fill="#6f8db0"/>
+    <text x="770" y="323" fill="#d5e1f0">Family dinner.mkv</text>
+    <text x="1146" y="323" fill="#a9bdd6" text-anchor="end">1:05:32</text>
+    <path d="M730 376 L752 388 L730 400 Z" fill="#6f8db0"/>
+    <text x="770" y="395" fill="#d5e1f0">Drone 4K HDR.mov</text>
+    <text x="1146" y="395" fill="#a9bdd6" text-anchor="end">0:08:47</text>
+  </g>
+</svg>

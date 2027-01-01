@@ -1,15 +1,17 @@
 #include "scanner.h"
 #include "utils.h"
-#include <iostream>
 #include <algorithm>
 #include <dirent.h>
 #include <sys/stat.h>
-#include <cstring>
+#include <cmath>
 
 extern "C" {
+#include <libavutil/log.h>
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
+#include <libavutil/display.h>
+#include <libavutil/pixfmt.h>
 }
 
 VideoScanner::VideoScanner() {
@@ -17,6 +19,16 @@ VideoScanner::VideoScanner() {
     #if LIBAVFORMAT_VERSION_INT < AV_VERSION_INT(58, 9, 100)
     av_register_all();
     #endif
+    
+    // Damaged files are reported by extractMetadata. FFmpeg's own messages are
+    // mostly noise, and must not be written to the screen directly
+    av_log_set_callback([](void* context, int level, const char* format, va_list arguments) {
+        if (utils::verboseLevel < 3 || level > AV_LOG_WARNING) return;
+        char line[1024];
+        int prefix = 1;
+        av_log_format_line(context, level, format, arguments, line, sizeof(line), &prefix);
+        utils::Log() << utils::colors::GREY << "    " << utils::trim(line) << utils::colors::RESET << std::endl;
+    });
 }
 
 VideoScanner::~VideoScanner() {}
@@ -30,7 +42,7 @@ bool VideoScanner::isVideoFile(const std::string& filename) const {
     
     std::string ext = filename.substr(dot_pos + 1);
     // Convert to lowercase
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    ext = utils::toLower(ext);
     
     // Common video extensions
     const char* video_exts[] = {"mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "mpg", "mpeg"};
@@ -44,21 +56,39 @@ bool VideoScanner::isVideoFile(const std::string& filename) const {
     return false;
 }
 
+// Does the video need a 90 degree turn to be displayed upright?
+static bool isRotated(const AVStream* stream) {
+    const uint8_t* matrix = nullptr;
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 31, 102)
+    const AVPacketSideData* side_data = av_packet_side_data_get(
+        stream->codecpar->coded_side_data, stream->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+    if (side_data) matrix = side_data->data;
+#else
+    matrix = av_stream_get_side_data(stream, AV_PKT_DATA_DISPLAYMATRIX, nullptr);
+#endif
+    if (!matrix) return false;
+    double angle = std::fabs(av_display_rotation_get(reinterpret_cast<const int32_t*>(matrix)));
+    return angle > 45 && angle < 135;
+}
+
 bool VideoScanner::extractMetadata(VideoFile& video) const {
     AVFormatContext* fmt_ctx = nullptr;
     
-    // Open video file
-    if (avformat_open_input(&fmt_ctx, video.path.c_str(), nullptr, nullptr) < 0) {
-        std::cerr << "Could not open file: " << video.path << std::endl;
+    // Open video file. The "file:" prefix keeps FFmpeg from treating a colon in
+    // the name as a network protocol
+    if (avformat_open_input(&fmt_ctx, ("file:" + video.path).c_str(), nullptr, nullptr) < 0) {
+        utils::Log(std::cerr) << "Could not open file: " << video.path << std::endl;
         return false;
     }
     
     // Retrieve stream information
     if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
-        std::cerr << "Could not find stream info: " << video.path << std::endl;
+        utils::Log(std::cerr) << "Could not find stream info: " << video.path << std::endl;
         avformat_close_input(&fmt_ctx);
         return false;
     }
+    
+    video.container = fmt_ctx->iformat->name;
     
     // Get duration (in microseconds, convert to milliseconds)
     if (fmt_ctx->duration != AV_NOPTS_VALUE) {
@@ -68,47 +98,73 @@ bool VideoScanner::extractMetadata(VideoFile& video) const {
     // Get bitrate
     video.bitrate = fmt_ctx->bit_rate;
     
-    // Find video stream and extract video-specific metadata
+    // Use the first video stream that is not cover art, and the first audio stream
+    // (the same choice that the transcoder makes)
+    bool has_video = false;
+    bool has_audio = false;
     for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
         AVStream* stream = fmt_ctx->streams[i];
         AVCodecParameters* codecpar = stream->codecpar;
         
-        if (codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            // Get video dimensions
+        if (codecpar->codec_type == AVMEDIA_TYPE_VIDEO && !has_video &&
+            !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
+            has_video = true;
             video.width = codecpar->width;
             video.height = codecpar->height;
-            
-            // Get codec name
-            const AVCodec* codec = avcodec_find_decoder(codecpar->codec_id);
-            if (codec) {
-                video.codec = codec->name;
+            video.codec = avcodec_get_name(codecpar->codec_id);
+            video.yuv420p8 = codecpar->format == AV_PIX_FMT_YUV420P || codecpar->format == AV_PIX_FMT_YUVJ420P;
+            video.interlaced = codecpar->field_order != AV_FIELD_UNKNOWN && codecpar->field_order != AV_FIELD_PROGRESSIVE;
+            video.rotated = isRotated(stream);
+            if (stream->avg_frame_rate.den > 0) {
+                video.fps = av_q2d(stream->avg_frame_rate);
             }
-            
-            break; // Use first video stream
+            if (codecpar->codec_id == AV_CODEC_ID_H264) {
+                video.h264_profile = codecpar->profile & 0xFF; // Without the "constrained" flags
+                video.h264_level = codecpar->level;
+            }
+        } else if (codecpar->codec_type == AVMEDIA_TYPE_AUDIO && !has_audio) {
+            has_audio = true;
+            video.audio_codec = avcodec_get_name(codecpar->codec_id);
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 24, 100)
+            video.audio_channels = codecpar->ch_layout.nb_channels;
+#else
+            video.audio_channels = codecpar->channels;
+#endif
         }
     }
     
     // Close the format context
     avformat_close_input(&fmt_ctx);
     
-    return true;
+    if (!has_video) {
+        utils::Log(std::cerr) << "No video in file: " << video.path << std::endl;
+    }
+    return has_video;
 }
 
-void VideoScanner::scanDirectory(const std::string& path, std::vector<VideoFile>& videos) const {
+void VideoScanner::scanDirectory(const std::string& path, const std::string& folder, std::vector<VideoFile>& videos,
+                                 std::set<std::pair<dev_t, ino_t>>& visited) const {
+    // Links can point back to a parent directory, which would never end
+    struct stat dir_st;
+    if (stat(path.c_str(), &dir_st) != 0 || !visited.insert({dir_st.st_dev, dir_st.st_ino}).second) {
+        return;
+    }
+    
     DIR* dir = opendir(path.c_str());
     if (!dir) {
-        std::cerr << "Cannot open directory: " << path << std::endl;
+        utils::Log(std::cerr) << "Cannot open directory: " << path << std::endl;
         return;
     }
     
     struct dirent* entry;
     while ((entry = readdir(dir)) != nullptr) {
-        // Skip . and ..
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+        // Skip ".", ".." and hidden files. macOS puts "._name.mp4" files that are
+        // not videos on USB and network drives
+        if (entry->d_name[0] == '.') {
             continue;
         }
         
-        std::string full_path = path + "/" + entry->d_name;
+        std::string full_path = path + (path.back() == '/' ? "" : "/") + entry->d_name;
         
         struct stat st;
         if (stat(full_path.c_str(), &st) != 0) {
@@ -117,55 +173,55 @@ void VideoScanner::scanDirectory(const std::string& path, std::vector<VideoFile>
         
         // Recursively scan subdirectories
         if (S_ISDIR(st.st_mode)) {
-            scanDirectory(full_path, videos);
+            scanDirectory(full_path, (folder.empty() ? "" : folder + "/") + entry->d_name, videos, visited);
         }
         // Check if it's a video file
-        else if (S_ISREG(st.st_mode) && isVideoFile(entry->d_name)) {
+        else if (S_ISREG(st.st_mode) && st.st_size > 0 && isVideoFile(entry->d_name)) {
             VideoFile video;
             video.path = full_path;
             video.filename = entry->d_name;
+            video.folder = folder;
             video.size = st.st_size;
             video.mtime = st.st_mtime;
-            
-            // Extract metadata using FFmpeg
-            if (extractMetadata(video)) {
-                videos.push_back(video);
-                std::cout << utils::colors::GREY << "  • " << video.filename 
-                         << " (" << utils::formatFileSize(video.size) << ", "
-                         << video.width << "x" << video.height << ")" << utils::colors::RESET << std::endl;
-            }
+            videos.push_back(video);
         }
     }
     
     closedir(dir);
 }
 
-MediaLibrary VideoScanner::scan(const std::string& directory) {
-    std::cout << utils::colors::GREY << "  Scanning: " << directory << utils::colors::RESET << std::endl;
+MediaLibrary VideoScanner::scan(const std::string& directory, size_t max_videos, const std::atomic<bool>& running) {
+    utils::Log() << utils::colors::GREY << "  Scanning: " << directory << utils::colors::RESET << std::endl;
     
     std::vector<VideoFile> videos;
-    scanDirectory(directory, videos);
+    std::set<std::pair<dev_t, ino_t>> visited;
+    scanDirectory(directory, "", videos, visited);
     
-    std::cout << utils::colors::GREY << "  Total found: " << videos.size() << " video files" << utils::colors::RESET << std::endl;
+    utils::Log() << utils::colors::GREY << "  Total found: " << videos.size() << " video files" << utils::colors::RESET << std::endl;
     
     // Sort by modification time (most recent first)
     std::sort(videos.begin(), videos.end(), 
         [](const VideoFile& a, const VideoFile& b) {
-            return a.mtime > b.mtime;
+            return a.mtime != b.mtime ? a.mtime > b.mtime : a.path < b.path;
         });
     
-    // Limit to 100 most recent files
-    if (videos.size() > 100) {
-        videos.resize(100);
-        std::cout << utils::colors::YELLOW << "  ⚠ Limited to 100 most recently modified files" << utils::colors::RESET << std::endl;
+    // Read metadata only until the library is full: opening every file of a
+    // large collection would take minutes
+    std::vector<VideoFile> selected;
+    for (auto& video : videos) {
+        if (!running) break;
+        if (selected.size() >= max_videos) {
+            utils::Log() << utils::colors::YELLOW << "  ⚠ Limited to " << max_videos << " most recently modified files (change with --max)"
+                      << utils::colors::RESET << std::endl;
+            break;
+        }
+        if (extractMetadata(video)) {
+            selected.push_back(video);
+            utils::Log() << utils::colors::GREY << "  • " << video.filename 
+                      << " (" << utils::formatFileSize(video.size) << ", "
+                      << video.width << "x" << video.height << ", " << video.codec << ")" << utils::colors::RESET << std::endl;
+        }
     }
     
-    // Create media library
-    MediaLibrary library;
-    for (const auto& video : videos) {
-        library.addVideo(video);
-    }
-    
-    return library;
+    return MediaLibrary(std::move(selected));
 }
-

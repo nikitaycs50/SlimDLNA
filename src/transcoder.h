@@ -1,38 +1,34 @@
 #ifndef TRANSCODER_H
 #define TRANSCODER_H
 
+#include "delivery.h"
+#include "ffmpeg_process.h"
 #include "media.h"
+#include <atomic>
 #include <string>
-#include <cstdio>
+#include <vector>
 
-// FFmpeg-based video transcoder for maximum TV compatibility
+// Converts one video for TV playback while it is being watched
 class Transcoder {
 public:
-    Transcoder();
-    ~Transcoder();
+    // Approximate bitrate (bits/sec) of the converted stream
+    static int64_t outputBitrate(const VideoFile& video, const Delivery& delivery);
     
-    // Start transcoding a video file
-    // Returns FILE* pointer to read transcoded data from (pipe)
-    // Returns nullptr on failure
-    FILE* startTranscode(const VideoFile* video, uint64_t start_bytes = 0);
+    // Start converting at start_seconds. length_seconds <= 0 means until the end.
+    // Waits for the first output, so false reliably means "cannot be converted".
+    // Setting `stopping` ends the conversion.
+    bool start(const VideoFile& video, const Delivery& delivery, double start_seconds, double length_seconds,
+               const std::atomic<bool>& stopping);
     
-    // Stop transcoding process
-    void stop();
-    
-    // Check if transcoding is active
-    bool isActive() const;
-    
-    // Get transcoding command for logging
-    std::string getCommand() const;
+    // Read converted data. Returns 0 at the end of the video, -1 on error or shutdown
+    ssize_t read(char* buffer, size_t max);
     
 private:
-    FILE* pipe_;
-    bool active_;
-    std::string last_command_;
+    FFmpegProcess process_;
+    const std::atomic<bool>* stopping_ = nullptr;
     
-    // Build FFmpeg command for old TV compatibility
-    std::string buildTranscodeCommand(const VideoFile* video, uint64_t start_bytes);
+    static std::vector<std::string> buildArguments(const VideoFile& video, const Delivery& delivery,
+                                                   double start_seconds, double length_seconds);
 };
 
 #endif // TRANSCODER_H
-

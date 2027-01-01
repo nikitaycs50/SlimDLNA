@@ -4,6 +4,9 @@
 #include <string>
 #include <atomic>
 #include <thread>
+#include <utility>
+#include <vector>
+#include <netinet/in.h>
 
 // SSDP (Simple Service Discovery Protocol) handler for UPnP device discovery
 class SSDPResponder {
@@ -35,14 +38,17 @@ private:
     // Periodic NOTIFY announcement loop
     void notifyLoop();
     
-    // Send NOTIFY announcement
-    void sendNotify();
+    // Everything we announce, as pairs of search target and unique service name (USN)
+    std::vector<std::pair<std::string, std::string>> targets() const;
+    
+    // Send a multicast announcement: "ssdp:alive" or "ssdp:byebye"
+    void sendNotify(const std::string& type);
     
     // Handle M-SEARCH request
-    void handleMSearch(const std::string& message, struct sockaddr_in& from_addr);
+    void handleMSearch(const std::string& message, const struct sockaddr_in& from_addr);
     
     // Send SSDP response
-    void sendResponse(const std::string& st, struct sockaddr_in& to_addr);
+    void sendResponse(const std::string& st, const std::string& usn, const struct sockaddr_in& to_addr);
 };
 
 #endif // SSDP_H

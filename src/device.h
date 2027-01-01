@@ -6,7 +6,7 @@
 namespace device {
 
 // Generate device description XML
-std::string generateDeviceDescription(const std::string& local_ip, int port, const std::string& uuid, const std::string& friendly_name = "SlimDLNA");
+std::string generateDeviceDescription(const std::string& base_url, const std::string& uuid, const std::string& friendly_name);
 
 // Generate ContentDirectory service description XML
 std::string generateContentDirectoryDescription();

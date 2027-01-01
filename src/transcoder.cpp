@@ -1,106 +1,68 @@
 #include "transcoder.h"
-#include "utils.h"
-#include <iostream>
-#include <sstream>
-#include <unistd.h>
-#include <signal.h>
-#include <sys/wait.h>
 
-Transcoder::Transcoder() : pipe_(nullptr), active_(false) {}
-
-Transcoder::~Transcoder() {
-    stop();
+int64_t Transcoder::outputBitrate(const VideoFile& video, const Delivery& delivery) {
+    if (delivery.copy_video && video.bitrate > 0) return video.bitrate;
+    return delivery.height > 720 ? 6500000 : 3400000; // video + audio + container
 }
 
-std::string Transcoder::buildTranscodeCommand(const VideoFile* video, uint64_t start_bytes) {
-    std::ostringstream cmd;
+std::vector<std::string> Transcoder::buildArguments(const VideoFile& video, const Delivery& delivery,
+                                                    double start_seconds, double length_seconds) {
+    std::vector<std::string> args;
     
-    // Build FFmpeg command optimized for 7-8 year old TVs
-    // Suppress errors (broken pipe is normal when client seeks/disconnects)
-    cmd << "ffmpeg -hide_banner -loglevel quiet";
-    
-    // Input file (with shell escaping)
-    cmd << " -i \"" << video->path << "\"";
-    
-    // Seek if needed (for range requests)
-    if (start_bytes > 0 && video->bitrate > 0) {
-        // Convert bytes to seconds approximately
-        double start_seconds = (double)start_bytes * 8.0 / (double)video->bitrate;
-        cmd << " -ss " << (int)start_seconds;
+    // Before -i, so FFmpeg jumps there instead of decoding everything up to it
+    if (start_seconds > 0) {
+        args.insert(args.end(), {"-ss", std::to_string(start_seconds)});
+    }
+    if (length_seconds > 0) {
+        args.insert(args.end(), {"-t", std::to_string(length_seconds)});
     }
     
-    // Video encoding - H.264 for maximum compatibility
-    cmd << " -c:v libx264";
-    cmd << " -preset veryfast";  // Fast encoding, decent quality
-    cmd << " -profile:v main";   // Main profile (compatible with old TVs)
-    cmd << " -level 4.0";        // Level 4.0 (supports 1080p)
+    args.insert(args.end(), {"-i", "file:" + video.path});
     
-    // Downscale 4K to 1080p for old TVs
-    if (video->height > 1080) {
-        cmd << " -vf scale=-2:1080";
-    }
+    // First real video stream (capital V skips cover art) and first audio stream
+    args.insert(args.end(), {"-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn"});
     
-    // Target bitrate for old TVs (4-8 Mbps)
-    if (video->height >= 1080) {
-        cmd << " -b:v 6M -maxrate 8M -bufsize 12M";
+    if (delivery.copy_video) {
+        args.insert(args.end(), {"-c:v", "copy"});
     } else {
-        cmd << " -b:v 3M -maxrate 4M -bufsize 6M";
+        std::string filters = video.interlaced ? "yadif," : "";
+        filters += "scale=w='min(" + std::to_string(delivery::MAX_WIDTH) + ",iw)':h='min(" +
+                   std::to_string(delivery::MAX_HEIGHT) +
+                   ",ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+        
+        // Level 4.0 allows 245760 macroblocks per second: 1080p30 or 720p60
+        double fps = video.fps;
+        double macroblocks = ((delivery.width + 15) / 16) * ((delivery.height + 15) / 16);
+        while (fps > 30.5 && macroblocks * fps > 245760) fps /= 2;
+        if (fps < video.fps) filters += ",fps=" + std::to_string(fps);
+        
+        bool hd = delivery.height > 720;
+        args.insert(args.end(), {
+            "-vf", filters,
+            "-c:v", "libx264", "-preset", "veryfast",
+            "-profile:v", "main", "-level", "4.0",
+            "-pix_fmt", "yuv420p", // 10-bit sources (HDR, HEVC) fail without this
+            "-g", "50",            // A keyframe every ~2 seconds for quick start
+            "-b:v", hd ? "6M" : "3M", "-maxrate", hd ? "8M" : "4M", "-bufsize", hd ? "12M" : "6M"});
     }
     
-    // Audio encoding - AAC stereo (universal compatibility)
-    cmd << " -c:a aac";
-    cmd << " -b:a 192k";
-    cmd << " -ac 2";  // Stereo
-    cmd << " -ar 48000";  // 48kHz
+    // AC-3 stereo: part of the broadcast standards, so TVs with a tuner decode it
+    args.insert(args.end(), {"-c:a", "ac3", "-b:a", "192k", "-ac", "2", "-ar", "48000"});
     
-    // Output format - MP4 for streaming
-    cmd << " -f mp4";
-    cmd << " -movflags +frag_keyframe+empty_moov+default_base_moof";  // Streaming-friendly MP4
-    
-    // Output to stdout
-    cmd << " -";
-    
-    return cmd.str();
+    // MPEG-TS can be played while it is being produced. Fragmented MP4 (used
+    // before) is not supported by older TVs.
+    args.insert(args.end(), {"-f", "mpegts", "pipe:1"});
+    return args;
 }
 
-FILE* Transcoder::startTranscode(const VideoFile* video, uint64_t start_bytes) {
-    if (active_) {
-        stop();
-    }
-    
-    last_command_ = buildTranscodeCommand(video, start_bytes);
-    
-    if (utils::verboseLevel >= 3) {
-        std::cout << utils::colors::YELLOW << "  🔄 Starting transcode: " << video->filename << utils::colors::RESET << std::endl;
-        std::cout << utils::colors::BLUE << "  Command: " << last_command_ << utils::colors::RESET << std::endl;
-    }
-    
-    // Open pipe to FFmpeg process
-    pipe_ = popen(last_command_.c_str(), "r");
-    
-    if (!pipe_) {
-        std::cerr << utils::colors::RED << "  ✗ Failed to start FFmpeg transcoder" << utils::colors::RESET << std::endl;
-        return nullptr;
-    }
-    
-    active_ = true;
-    
-    return pipe_;
+bool Transcoder::start(const VideoFile& video, const Delivery& delivery, double start_seconds, double length_seconds,
+                       const std::atomic<bool>& stopping) {
+    stopping_ = &stopping;
+    // Only report success once there is something to send
+    return process_.start(buildArguments(video, delivery, start_seconds, length_seconds)) &&
+           process_.waitForOutput(stopping) && process_.available() > 0;
 }
 
-void Transcoder::stop() {
-    if (pipe_) {
-        pclose(pipe_);
-        pipe_ = nullptr;
-    }
-    active_ = false;
+ssize_t Transcoder::read(char* buffer, size_t max) {
+    return process_.waitForOutput(*stopping_) ? process_.read(buffer, max) : -1;
 }
-
-bool Transcoder::isActive() const {
-    return active_;
-}
-
-std::string Transcoder::getCommand() const {
-    return last_command_;
-}
-

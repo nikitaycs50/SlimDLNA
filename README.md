@@ -1,133 +1,147 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="SlimDLNA: stream your Mac's videos to any TV, even an old one" width="800">
+</p>
+
 # SlimDLNA - High-Performance DLNA Media Server
 **by [NikitaY.com](https://nikitay.com)**
 
-A lightweight, high-performance DLNA/UPnP media server written in C++ with FFmpeg integration for macOS. Stream your video collection to any DLNA-compatible device on your local network.
+A lightweight DLNA/UPnP media server for macOS, written in C++ with FFmpeg integration. Stream your video collection to any DLNA-compatible device on your local network, with special care for older TVs.
+
+[Quickstart](docs/QUICKSTART.md) · [Changelog](CHANGELOG.md)
 
 ## Features
 
-- 🚀 **High Performance**: Written in C++ with optimized FFmpeg integration
-- 📹 **Rich Metadata**: Automatic extraction of video duration, resolution, codec, and bitrate
-- 🎬 **Smart Scanning**: Scans directories recursively and serves the 100 most recently modified videos
-- 📡 **DLNA/UPnP**: Full SSDP discovery and ContentDirectory service implementation
-- ⚡ **HTTP Range Support**: Efficient video streaming with seek support
-- 🔄 **Smart Transcoding**: Optional on-the-fly H.264 transcoding for old TV compatibility (7+ years)
-- 🎯 **Simple CLI**: Easy-to-use command-line interface with flexible options
+- 📺 **Made for old TVs**: Videos that an older TV can play are sent as they are, all others are converted while you watch
+- 📁 **Your folders on the TV**: Browse your videos the way you have organized them
+- 🖼️ **Previews**: The TV shows a picture from each video
+- 🎛️ **Control panel**: See what is playing, read the log and change settings while the server runs
+- 📡 **DLNA/UPnP**: SSDP discovery, ContentDirectory (browse, search, sort) and ConnectionManager services
+- ⚡ **Seeking**: By position in original files, by time in converted ones
+
+<p align="center">
+  <img src="docs/assets/control-panel.png" alt="Control panel in the terminal: server status, videos that are playing, devices and the latest log messages" width="800">
+</p>
 
 ## Supported Video Formats
 
-- MP4 (`.mp4`, `.m4v`)
-- MKV (`.mkv`)
-- AVI (`.avi`)
-- MOV (`.mov`)
-- WMV (`.wmv`)
-- FLV (`.flv`)
-- WebM (`.webm`)
-- MPEG (`.mpg`, `.mpeg`)
+MP4 (`.mp4`, `.m4v`), MKV (`.mkv`), AVI (`.avi`), MOV (`.mov`), WMV (`.wmv`), FLV (`.flv`), WebM (`.webm`) and MPEG (`.mpg`, `.mpeg`), with any codec your FFmpeg can decode.
 
 ## Requirements
 
-- macOS (tested on macOS 10.15+)
-- CMake 3.15 or later
-- Homebrew (for dependencies)
+- macOS
+- CMake 3.18 or later
+- FFmpeg, libmicrohttpd and pkg-config
 
 ## Installation
 
 ### 1. Install Dependencies
 
 ```bash
-# Install Homebrew if not already installed
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Install required libraries
-brew install cmake ffmpeg libmicrohttpd
+brew install cmake pkg-config ffmpeg libmicrohttpd
 ```
 
 ### 2. Build from Source
 
 ```bash
-# Clone or navigate to the project directory
+git clone https://github.com/nikitaycs50/SlimDLNA.git
 cd SlimDLNA
-
-# Create build directory
-mkdir build && cd build
-
-# Configure with CMake
-cmake ..
-
-# Build the project
-make
-
-# (Optional) Install system-wide
-sudo make install
+./build.sh
 ```
 
-The compiled binary will be located at `build/slimdlna`.
+The compiled binary is `build/slimdlna`. To install it system-wide, run `sudo make install` in the `build` directory.
 
 ## Usage
 
-### Basic Usage
-
-Run the server with default settings (scans `~/Movies/`, transcoding enabled):
-
 ```bash
-./slimdlna
+slimdlna [options] [folder]
 ```
 
-### Transcoding Options
+Without a folder, the server uses `~/Movies`.
 
-**Default (Transcoding ON)** - Maximum compatibility with old TVs (7+ years):
-```bash
-./slimdlna                    # H.264/AAC transcode for old TVs
-./slimdlna -t ~/Videos        # Explicit transcode enable
-```
-
-**Direct Streaming (Transcoding OFF)** - Faster, for modern devices:
-```bash
-./slimdlna -nt                # No transcoding (direct streaming)
-./slimdlna --notranscode ~/Videos
-```
-
-### Custom Server Name
-
-```bash
-./slimdlna --name "My Videos"
-./slimdlna -n "MediaCenter" ~/Videos
-```
-
-### Verbose Logging
+| Option | Meaning |
+|---|---|
+| `-n`, `--name NAME` | Name shown on the TV (default: SlimDLNA) |
+| `-p`, `--port PORT` | HTTP port (default: 8200) |
+| `-m`, `--max COUNT` | Serve the COUNT most recently modified videos (default: 100) |
+| `-f`, `--flat` | Show one list, newest first, instead of your folders |
+| `--no-thumbnails` | No preview pictures |
+| `-t`, `--transcode` | Convert every video, even TV-compatible ones |
+| `-nt`, `--notranscode` | Never convert, always send the original file |
+| `-s`, `--simple` | Do not announce DLNA profiles, for very old or problematic TVs |
+| `-v`, `-vv`, `-vvv` | Log requests, details, or everything including SOAP messages |
+| `--plain` | Print a simple log instead of the control panel |
+| `-a`, `--about`, `--version` | Show version and system information |
+| `-h`, `--help` | Show the help |
 
 ```bash
-./slimdlna -v                 # Basic verbose
-./slimdlna -vv                # Detailed logging
-./slimdlna -vvv               # Full debug output
+slimdlna ~/Videos                        # Convert only what older TVs cannot play
+slimdlna -nt ~/Videos                    # Modern TV: original files only
+slimdlna -s -t ~/Videos                  # Maximum compatibility
+slimdlna -m 1000 -n "Home Movies" /Volumes/Disk/Videos
 ```
 
-### Combined Options
+### Control Panel
 
-```bash
-./slimdlna -vv -n "HomeMovies" -nt ~/Videos
-```
+The control panel opens when the server is started in a terminal. If the output goes to a file or another program, or with `--plain`, the server prints a simple log.
 
-### Help
+| Key | Action |
+|---|---|
+| `1` `2` `3` or `Tab` | Status, videos, log |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Scroll |
+| `v` / `V` | More / less detail in the log |
+| `t` | Convert videos: automatic, always, never |
+| `f` | Show folders or one list on the TV |
+| `s` | Simple mode on or off |
+| `r` | Look for new and deleted videos |
+| `w`, `c` | In the log: wrap long lines, clear |
+| `?` | Help |
+| `q` | Stop the server |
 
-Display usage information:
+Changes apply immediately. Leave the list on the TV and open it again to see them.
 
-```bash
-./slimdlna --help
-```
+### Folders
+
+The TV shows the same folders as your disk, starting at the folder you pass to the server. Folders without videos are left out. Names are sorted like in the Finder, so "Episode 2" comes before "Episode 10".
+
+Only the 100 most recently modified videos are served by default. For a larger collection, raise the limit with `--max`. Starting then takes longer, because the server reads the details of each video.
+
+### Previews
+
+Previews are created in the background after the start, and stored in `~/Library/Caches/SlimDLNA` (or `$XDG_CACHE_HOME/SlimDLNA`). You can delete that folder at any time.
+
+## Compatibility with Older TVs
+
+By default, the server decides for each video:
+
+| Video | What the TV gets | CPU use | Seeking |
+|---|---|---|---|
+| MP4 with H.264 (8-bit, up to 1080p, level 4.1) and AAC stereo, AC-3 or MP3 | Original file | None | By position |
+| MPEG program stream with MPEG-1/2 video and AC-3 or MP2 audio | Original file | None | By position |
+| Such H.264 video in another container (MKV, MOV, FLV) or with other audio | Original picture in MPEG-TS, AC-3 audio | Low | By time |
+| Everything else: HEVC, 10-bit, 4K, VP9, rotated phone videos, ... | H.264 Main profile, up to 1080p, with AC-3 audio in MPEG-TS | High | By time |
+
+If a TV has problems, try these options. In the control panel, you can switch them while the server runs:
+
+1. **`-t`** if some videos do not play. It converts everything to the safest format.
+2. **`-s`** if the list is empty or videos are shown as unsupported. It leaves out all DLNA profile information.
+3. **`-f`** if the TV shows folders, but no videos in them.
+4. All of them together: `-s -t -f`.
+
+Some older TVs do not support seeking by time, so they cannot skip in converted videos.
 
 ## How It Works
 
 1. **Scanning**: The server recursively scans the specified directory for video files
-2. **Metadata Extraction**: FFmpeg extracts detailed metadata (duration, resolution, codec, bitrate) from each video
-3. **Selection**: Up to 100 most recently modified videos are selected for serving
+2. **Selection**: The most recently modified videos are selected, up to the limit
+3. **Metadata Extraction**: FFmpeg extracts detailed metadata (duration, resolution, codec, bitrate) from each video
 4. **SSDP Discovery**: The server announces itself on the network via SSDP multicast (239.255.255.250:1900)
-5. **DLNA Serving**: Devices can browse the video library and stream content via HTTP on port 8200
+5. **Previews**: FFmpeg creates a picture of each video in the background
+6. **DLNA Serving**: Devices can browse the video library and stream content via HTTP on port 8200
 
 ## Network Configuration
 
 - **SSDP Port**: 1900 (UDP, multicast)
-- **HTTP Port**: 8200 (TCP)
+- **HTTP Port**: 8200 (TCP, change with `-p`)
 - **Protocol**: DLNA/UPnP 1.0
 
 Make sure these ports are not blocked by your firewall.
@@ -136,7 +150,7 @@ Make sure these ports are not blocked by your firewall.
 
 Once the server is running:
 
-1. **Smart TVs**: Look for "SlimDLNA Media Server" in your TV's media server list
+1. **Smart TVs**: Look for "SlimDLNA" in your TV's media server list
 2. **Game Consoles**: Check the media player app for available servers
 3. **Mobile Apps**: Use any DLNA client app (e.g., BubbleUPnP, VLC)
 4. **Computers**: Use VLC, Kodi, or any UPnP/DLNA client
@@ -154,10 +168,15 @@ Once the server is running:
 - Ensure both server and devices are on the same network
 - Check firewall settings (allow ports 1900 and 8200)
 - Some networks block multicast traffic - check router settings
+- Check the server IP shown at startup: it must be in the same network as the TV
 
 ### Port Already in Use
 
-If port 8200 or 1900 is already in use by another application, you'll need to stop that application first.
+If port 8200 is used by another application, choose a different one with `-p`.
+
+### A Video Does Not Play
+
+See [Compatibility with Older TVs](#compatibility-with-older-tvs). With `-vv` (or `v` in the control panel), the log shows FFmpeg's error messages. With `-vvv`, it shows every request of the TV and every answer.
 
 ### FFmpeg Errors
 
@@ -171,32 +190,42 @@ ffmpeg -version
 brew reinstall ffmpeg
 ```
 
-## Performance Notes
+## Development
 
-### Direct Streaming Mode (`-nt`)
-- **Scanning Time**: 1-5 seconds for 100 files
-- **Memory Usage**: ~20-50 MB
-- **CPU Usage**: Minimal (< 5%)
-- **Network**: Original bitrate (2-20 Mbps)
+### Components
 
-### Transcoding Mode (Default)
-- **Scanning Time**: Same (1-5 seconds)
-- **Memory Usage**: ~100-200 MB per active stream
-- **CPU Usage**: 50-100% per stream (real-time encoding)
-- **Network**: 3-8 Mbps (optimized for old TVs)
-- **Quality**: H.264 Main Profile, AAC audio, 1080p max
+| File | Task |
+|---|---|
+| `scanner.cpp` | Finds video files and reads their metadata with FFmpeg |
+| `main.cpp` | Starts and stops everything |
+| `cli.cpp` | Command line options and help |
+| `tui.cpp` | Control panel |
+| `server_state.cpp` | Everything that can change while the server runs: library, settings, active streams, devices |
+| `media.cpp` | Video library, folders and DIDL-Lite XML |
+| `thumbnails.cpp` | Creates and stores the previews |
+| `delivery.cpp` | Decides how each video is sent (original, repackaged or converted) and its DLNA profile |
+| `transcoder.cpp` | Converts a video while it is being watched |
+| `ffmpeg_process.cpp` | Runs the `ffmpeg` program |
+| `utils.cpp` | Log, text and network helpers |
+| `http_server.cpp` | Streaming, UPnP control and events, based on libmicrohttpd |
+| `content_directory.cpp` | ContentDirectory service |
+| `soap.cpp` | Reading and writing SOAP messages |
+| `ssdp.cpp` | Discovery via multicast |
+| `device.cpp` | UPnP device and service descriptions |
 
-**Recommendation**: Use `-nt` for modern devices (faster, original quality). Use default transcoding for TVs older than ~2018.
+The icons in `icons/` are compiled into the program.
 
-## Architecture
+### Tests
 
-### Core Components
+The tests start the server and act like a TV: they discover it, browse, and play generated sample videos. A second part operates the control panel. They need Python 3 and take about 15 seconds.
 
-- **Scanner** (`scanner.cpp`): Recursive directory scanning with FFmpeg metadata extraction
-- **Media Library** (`media.cpp`): Video file management and DIDL-Lite XML generation
-- **HTTP Server** (`http_server.cpp`): libmicrohttpd-based streaming with range request support
-- **SSDP Responder** (`ssdp.cpp`): UPnP device discovery via multicast
-- **ContentDirectory** (`content_directory.cpp`): UPnP ContentDirectory:1 service with SOAP interface
+```bash
+cd build && ctest -j2 --output-on-failure
+```
+
+### Version Number
+
+The version is set in `CMakeLists.txt`. The build number in `version.txt` increases with every CMake run.
 
 ## License
 
@@ -206,9 +235,8 @@ This project is provided as-is for educational and personal use.
 
 Contributions are welcome! Areas for improvement:
 
-- Additional codec support
 - Subtitle streaming
-- Thumbnail generation
+- HDR tone mapping
 - Web-based management interface
 - Cross-platform support (Linux, Windows)
 
@@ -225,5 +253,5 @@ Built with ❤️ using C++17, FFmpeg, and libmicrohttpd.
 
 **Note**: This server is designed for local network use only. Do not expose it to the public internet without proper security measures.
 
-© 2025 NikitaY.com. All rights reserved.
+© 2025-2027 NikitaY.com. All rights reserved.
 

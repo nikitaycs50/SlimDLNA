@@ -1,47 +1,35 @@
 #ifndef CONTENT_DIRECTORY_H
 #define CONTENT_DIRECTORY_H
 
-#include "media.h"
+#include "server_state.h"
+#include "soap.h"
 #include <string>
+#include <vector>
 
-// UPnP ContentDirectory service implementation
+// UPnP ContentDirectory:1 service: lets devices list the videos
 class ContentDirectory {
 public:
-    ContentDirectory(MediaLibrary* library);
+    explicit ContentDirectory(const ServerState& state);
     
-    // Handle Browse action
-    std::string handleBrowse(const std::string& objectId,
-                             const std::string& browseFlag,
-                             const std::string& filter,
-                             int startingIndex,
-                             int requestedCount,
-                             int& numberReturned,
-                             int& totalMatches);
-    
-    // Parse SOAP request and execute action
-    std::string handleSOAPRequest(const std::string& soapAction, const std::string& body);
-    
-    // Handle GetSearchCapabilities
-    std::string handleGetSearchCapabilities();
-    
-    // Handle GetSortCapabilities
-    std::string handleGetSortCapabilities();
-    
-    // Handle GetSystemUpdateID
-    std::string handleGetSystemUpdateID();
+    // Execute an action. base_url is how the requesting device reaches this server
+    soap::Reply handleAction(const std::string& action, const std::string& body, const std::string& base_url) const;
     
 private:
-    MediaLibrary* library_;
+    const ServerState& state_;
     
-    // Generate SOAP response
-    std::string generateSOAPResponse(const std::string& action,
-                                    const std::string& result,
-                                    int numberReturned,
-                                    int totalMatches);
+    soap::Reply handleBrowse(const std::string& body, const std::string& base_url) const;
+    soap::Reply handleSearch(const std::string& body, const std::string& base_url) const;
     
-    // Extract value from SOAP XML
-    std::string extractValue(const std::string& xml, const std::string& tag);
+    // Sort the given videos, cut out the requested page and build the reply.
+    // The folders come first
+    soap::Reply list(const std::string& action, const MediaLibrary& library, const std::vector<const Folder*>& folders,
+                     std::vector<const VideoFile*> videos, const std::string& body, const std::string& base_url) const;
+    
+    std::string videoXml(const MediaLibrary& library, const VideoFile& video, const std::string& base_url) const;
+    std::string folderXml(const MediaLibrary& library, const Folder& folder, const std::string& base_url) const;
+    
+    // Wrap DIDL-Lite content in a Browse or Search reply
+    soap::Reply listReply(const std::string& action, const std::string& items, size_t returned, size_t total) const;
 };
 
 #endif // CONTENT_DIRECTORY_H
-

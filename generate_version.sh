@@ -3,7 +3,13 @@
 
 VERSION_FILE="version.txt"
 VERSION_HEADER="src/version.h"
-APP_VERSION="1.1.0"
+
+# The product version is set in CMakeLists.txt, which passes it to this script
+APP_VERSION="$1"
+if [ -z "$APP_VERSION" ]; then
+    echo "Usage: $0 VERSION (normally called by CMake)" >&2
+    exit 1
+fi
 
 # Read current build number
 if [ -f "$VERSION_FILE" ]; then
